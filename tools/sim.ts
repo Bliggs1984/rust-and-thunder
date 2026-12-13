@@ -1,7 +1,7 @@
 // Headless balance check: runs the game logic without graphics.
 // Build + run: npx vite build --ssr tools/sim.ts --outDir dist-sim && node dist-sim/sim.js [--preview]
 import { regionBot } from '../src/game/bot';
-import { BRICK, DOWN, EMPTY, STEEL, UP, WATER } from '../src/game/constants';
+import { BOOST_FRAMES, BRICK, DOWN, EMPTY, PW, RIGHT, STEEL, UP, WATER } from '../src/game/constants';
 import {
   aboard, allCrew, craftCost, crewDebug, crewTick, crewUnlocks, ensureCrew, joinCrew, deferCrew, nightEyesRange, recruitOffer, repairCost, RECRUIT_ORDER, starterCrew,
   waitingRecruit, type CrewMember,
@@ -298,6 +298,65 @@ const mem = new Map<string, string>();
 const fails: string[] = [];
 const check = (ok: boolean, msg: string) => { if (!ok) fails.push(msg); };
 const same = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b);
+
+// Drive over boosts in co-op, then compare a frame just before and after expiry.
+{
+  const w = new World(1, [newPState(), newPState()], 2);
+  const p = w.players[0]!, mate = w.players[1]!;
+  p.spawn = mate.spawn = 0;
+  w.map.clearRect(0, 0, 208, 208);
+  const take = (type: number) => {
+    w.power = { x: p.x, y: p.y, t: 0, type };
+    w.updatePower();
+  };
+  take(PW.TURBO);
+  take(PW.SLOW);
+  check(w.turbo === BOOST_FRAMES && w.slowShells === BOOST_FRAMES, 'arcade boost durations');
+  const enemy = new Bullet(32, 32, RIGHT, 4, new Tank(), false, false, 0);
+  const friendly = new Bullet(32, 64, RIGHT, 4, p, false, false, 0);
+  w.bullets.push(enemy, friendly);
+  w.turbo = w.slowShells = 1;
+  const start = mate.x;
+  const move = [{ dir: -1, fire: false }, { dir: RIGHT, fire: false }];
+  w.update(move);
+  check(mate.x === start + 1.5 && enemy.x === 34 && friendly.x === 36, 'turbo shared, only hostile shells slowed');
+  w.update(move);
+  check(mate.x === start + 2.5 && enemy.x === 38 && friendly.x === 40, 'boosts expire even for shells in flight');
+  w.baseShield = 0;
+  w.baseShieldHit = 15;
+  take(PW.RECHARGE);
+  check(w.baseShield === 1 && !w.baseShieldHit && w.ps[0].score === 1500, 'recharge restores a single base shield');
+}
+{
+  const w = new World(1, [newPState(), newPState()], 2, makeTestRegion(1));
+  const p = w.players[0]!, mate = w.players[1]!;
+  p.spawn = mate.spawn = 0;
+  mate.x = p.x + 1;
+  mate.y = p.y;
+  w.pickups.push({ kind: 'repair', amount: 2, x: p.cx, y: p.cy, t: 0 });
+  w.updatePickups();
+  check(w.pickups.length === 1, 'full armour leaves repair for later');
+  mate.armour--;
+  w.updatePickups();
+  check(!w.pickups.length && mate.armour === mate.armourMax && !w.stats.patches && !w.patchWait(1), 'repair caps at max and leaves patch ready');
+  w.pickups.push({ kind: 'magnet', amount: 1, x: p.cx, y: p.cy, t: 0 },
+    { kind: 'scrap', amount: 3, x: p.cx + 56, y: p.cy, t: 0 },
+    { kind: 'part', amount: 1, x: p.cx + 42, y: p.cy, t: 0 },
+    { kind: 'repair', amount: 2, x: p.cx + 32, y: p.cy, t: 0 },
+    { kind: 'scrap', amount: 5, x: p.cx + 72, y: p.cy, t: 0 });
+  for (let i = 0; i < 24; i++) w.updatePickups();
+  check(p.magnet > 0 && !mate.magnet && w.stats.scrapPicked === 3 && w.stats.partsPicked === 1 &&
+    w.pickups.length === 2 && w.pickups[0].x === p.cx + 32, 'magnet pulls nearby salvage only and credits it once');
+  const run = newRun(1);
+  run.crew = starterCrew();
+  p.armour = mate.armour = 4;
+  mate.x = p.x + 32; // the kit left behind by the magnet
+  crewTick(w, run);
+  w.patch(p);
+  w.updatePickups();
+  crewTick(w, run);
+  check(p.armour === 8 && mate.armour === 6, 'SPANNER boosts the field patch only, even on a simultaneous kit pickup');
+}
 /** Save, load back, and check nothing changed (and that the run survives a plain JSON round trip). */
 const roundTrip = (run: RunState, label: string): RunState => {
   check(same(JSON.parse(JSON.stringify(run)), run) && validRun(JSON.parse(JSON.stringify(run))), `${label}: RunState JSON round trip`);

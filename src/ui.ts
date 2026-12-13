@@ -1,7 +1,7 @@
 import './ui.css';
 import type { Atlas } from './art/atlas';
 import { FONT } from './art/font';
-import { EAGLE_X, EAGLE_Y, ENEMY, FS, FX, FY } from './game/constants';
+import { BOOST_FRAMES, EAGLE_X, EAGLE_Y, ENEMY, FS, FX, FY, PW_NAMES } from './game/constants';
 import type { Camera } from './game/camera';
 import type { RadioMsg, World } from './game/world';
 import { CampaignHud, radioFace } from './ui-campaign';
@@ -164,7 +164,7 @@ export class UI {
     this.icons = {
       enemy: [0, 1, 2, 3].map((i) => spriteURL(atlas, `e${i}a`, i === 3 ? [0.55, 0.92, 0.55] : silver)),
       life: [spriteURL(atlas, 'p0a', [1, 0.76, 0.2]), spriteURL(atlas, 'p0a', [0.38, 0.92, 0.42])],
-      power: Array.from({ length: 10 }, (_, i) => spriteURL(atlas, `pw${i}`)),
+      power: PW_NAMES.map((_, i) => spriteURL(atlas, `pw${i}`)),
       eagle: spriteURL(atlas, 'eagle'),
       cursor: spriteURL(atlas, 'p1a', [1, 0.76, 0.2]),
     };
@@ -451,6 +451,8 @@ export class UI {
     const timers: [string, number, string][] = [];
     if (w.freeze > 0) timers.push(['FREEZE', w.freeze / 600, '']);
     if (w.shovel > 0) timers.push(['FORTRESS', w.shovel / 1200, 'amber']);
+    if (w.turbo > 0) timers.push(['TURBO', w.turbo / BOOST_FRAMES, 'mint']);
+    if (w.slowShells > 0) timers.push(['SLOW SHELLS', w.slowShells / BOOST_FRAMES, 'violet']);
     const tk = timers.map((t) => t[0]).join();
     if (tk !== this.timerKey) {
       this.timerKey = tk;

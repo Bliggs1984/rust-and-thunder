@@ -1,5 +1,6 @@
 import { Atlas, PixelArt } from './atlas';
 import { FONT } from './font';
+import { PW, PW_NAMES } from '../game/constants';
 import { addRailRiverSprites } from './sprites-rail-river'; // Phase 4 bosses: train + flagship
 import { addBoss4Sprites } from './boss4-sprites'; // Phase 4 bosses, regions 4-5
 import { addCampaignItemSprites } from './campaign-items'; // campaign pickups, event people and objects
@@ -42,10 +43,11 @@ function tankArt(d: TankDef, frame: number): PixelArt {
     for (let y = 1; y <= 14; y++) {
       for (let x = sx; x < sx + tw; x++) {
         const link = ((y + frame) & 1) === 0;
-        let col = link ? 0x8c8c90 : 0x3a3a3e;
-        if (x === sx || x === sx + tw - 1) col = shade(col, 0.72);
-        if (y === 1 || y === 14) col = 0x26262a;
-        a.set(x, y, col, link ? 0.47 : 0.42, 0.25, 0);
+        const outer = x === 0 || x === 15;
+        if (outer && (y === 1 || y === 14)) continue;
+        const rim = outer || y === 1 || y === 14 || (tw > 2 && (x === sx || x === sx + tw - 1));
+        const col = rim ? 0x24252b : link ? 0x95989c : 0x464951;
+        a.set(x, y, col, rim ? 0.4 : link ? 0.49 : 0.44, 0.28);
       }
     }
   }
@@ -53,12 +55,26 @@ function tankArt(d: TankDef, frame: number): PixelArt {
   const hx1 = 16 - tw + 1 - d.inset;
   for (let y = d.hy0; y <= d.hy1; y++) {
     for (let x = hx0; x < hx1; x++) {
-      const edge = x === hx0 || x === hx1 - 1 || y === d.hy0 || y === d.hy1;
-      let col = edge ? 0x8e8e8e : 0xcfcfcf;
-      if (!edge && y === d.hy0 + 1) col = 0xeeeeee;
-      if (!edge && y === d.hy1 - 1) col = 0xa8a8a8;
-      if (d.plates && !edge && (y === d.hy0 + 3 || y === d.hy1 - 3)) col = 0x9a9a9a;
-      a.set(x, y, col, edge ? 0.52 : 0.57, 0.35, 1);
+      const side = x === hx0 || x === hx1 - 1;
+      if (side && (y === d.hy0 || y === d.hy1)) continue;
+      const col = y === d.hy1 ? 0x54545c : y === d.hy0 || x === hx0 ? 0xfcfcfa :
+        x === hx1 - 1 ? 0x989898 : y === d.hy0 + 2 ? 0x777780 : 0xc9c9c9;
+      a.set(x, y, col, side ? 0.53 : 0.57, 0.27, 1);
+    }
+  }
+  // A dark louvred deck and two small running lights make the rear easy to pick out in a turn.
+  a.rect(5, d.hy1, 6, 1, 0x252630, 0.54);
+  for (const x of [5, 7, 9]) a.set(x, d.hy1, 0x767779, 0.58, 0.3);
+  for (const x of [4, 11]) a.set(x, d.hy1, 0xcf4830, 0.56, 0.2, 0, 0x660e03);
+  for (const x of [2, 12]) {
+    // Painted mudguards grow into segmented side skirts on the heavy chassis.
+    if (tw < 3) continue;
+    for (let i = 0; i < (d.plates ? 3 : 1); i++) {
+      const y = d.hy0 + i * 4;
+      a.rect(x, y, 2, 4, 0x423f43, 0.51);
+      a.rect(x, y, 2, 3, 0xbcbcbc, 0.56, 0.25, 1);
+      a.rect(x, y, 2, 1, 0xffffff, 0.58, 0.35, 1);
+      if (d.enemy && i === 0) a.rect(x, y + 1, 2, 1, 0xca2d20, 0.57, 0.22, 0, 0x620904);
     }
   }
   const bxs = d.dbl ? [6, 9] : [7];
@@ -66,9 +82,8 @@ function tankArt(d: TankDef, frame: number): PixelArt {
   for (const bx of bxs) {
     for (let y = d.by0; y < d.ty; y++) {
       for (let x = bx; x < bx + bw; x++) {
-        let col = bw === 1 ? 0xd4d4d4 : x === bx ? 0xe4e4e4 : 0x9a9a9a;
-        if (y === d.by0) col = 0xffffff;
-        a.set(x, y, col, 0.66, 0.6, 0.55);
+        const col = y === d.by0 + 1 ? 0x484b57 : x === bx ? 0xfafaf2 : 0x898b91;
+        a.set(x, y, col, 0.68, 0.5, 0.28);
       }
     }
   }
@@ -78,24 +93,25 @@ function tankArt(d: TankDef, frame: number): PixelArt {
     for (let x = 0; x < 16; x++) {
       const dx = Math.abs(x + 0.5 - 8);
       const dy = Math.abs(y + 0.5 - d.ty);
-      if (dx <= r && dy <= r && dx + dy <= r * 1.55) {
-        const edge = dx > r - 1 || dy > r - 1 || dx + dy > r * 1.55 - 1;
-        a.set(x, y, edge ? 0xa4a4a4 : 0xf4f4f4, edge ? 0.68 : 0.74, 0.45, 1);
-      }
+      if (dx > r || dy > r || dx + dy > r * 1.55) continue;
+      const rim = dx > r - 1 || dy > r - 1 || dx + dy > r * 1.55 - 1;
+      const bevel = y < d.ty - 1 ? 0xffffff : y >= d.ty + 1 ? 0x77777d : 0xaeafb4;
+      a.set(x, y, rim ? bevel : 0xf4f4f4, rim ? 0.68 : 0.76, 0.32, 1);
+      if (rim && y >= d.ty) a.set(x, y + 1, 0x292933, 0.59, 0.12);
     }
   }
   if (r >= 3) {
-    for (const [x, y] of [[7, d.ty - 1], [8, d.ty - 1], [7, d.ty], [8, d.ty]]) a.set(x, y, 0x5a5a5e, 0.77, 0.3, 0.3);
+    a.rect(7, d.ty - 1, 2, 2, 0x353743, 0.78, 0.4);
+    a.rect(7, d.ty - 1, 2, 1, d.enemy ? 0xff6848 : 0x75e3f4, 0.79, 0.65, 0, d.enemy ? 0x540b04 : 0x104555);
   }
-  const lc = d.enemy ? 0xff3818 : 0xfff0b8;
-  a.set(hx0 + 1, d.hy0, 0xffffff, 0.58, 0.5, 0, lc);
-  a.set(hx1 - 2, d.hy0, 0xffffff, 0.58, 0.5, 0, lc);
+  const lc = d.enemy ? 0xe82c12 : 0xb79862;
+  for (const x of [hx0 + 1, hx1 - 2]) a.set(x, d.hy0, d.enemy ? 0xff5140 : 0xffffff, 0.58, 0.5, 0, lc);
   return a;
 }
 
 const TANKS: Record<string, TankDef> = {
   p0: { tread: 3, inset: 1, hy0: 3, hy1: 13, tr: 3, ty: 9, by0: 2 },
-  p1: { tread: 3, inset: 1, hy0: 3, hy1: 13, tr: 3, ty: 9, by0: 0 },
+  p1: { tread: 3, inset: 0, hy0: 2, hy1: 13, tr: 3, ty: 9, by0: 0, brake: true },
   p2: { tread: 4, inset: 0, hy0: 2, hy1: 14, tr: 3.5, ty: 9, by0: 0, plates: true },
   p3: { tread: 4, inset: 0, hy0: 2, hy1: 14, tr: 4, ty: 9, by0: 0, dbl: true, plates: true },
   e0: { tread: 3, inset: 1, hy0: 4, hy1: 13, tr: 2.5, ty: 9, by0: 2, enemy: true },
@@ -295,6 +311,34 @@ function powerIcon(type: number): PixelArt {
       m.line(7, 3, 13, 13, 0xff9030, 2);
       m.disc(13, 13, 2.2, 0xfff0a0);
       m.rect(1, 14, 14, 1, W);
+      break;
+    case PW.TURBO: // paired speed chevrons
+      for (const y of [1, 7]) for (let x = 1; x < 15; x++) {
+        const top = y + Math.floor(Math.abs(x - 7.5) * 0.75);
+        m.rect(x, top, 1, 4, 0x1aac84);
+        m.rect(x, top, 1, 2, y === 1 ? 0xa4ffde : 0x41ffbd);
+      }
+      break;
+    case PW.SLOW: // violet hourglass
+      for (let i = 0; i < 5; i++) {
+        m.rect(3 + i, 3 + i, 10 - 2 * i, 1, i < 2 ? 0x704898 : 0xf7d6ff);
+        m.rect(3 + i, 12 - i, 10 - 2 * i, 1, i < 2 ? 0xffdb99 : 0x9258c8);
+        for (const x of [3 + i, 12 - i]) {
+          m.set(x, 3 + i, 0xe299ff);
+          m.set(x, 12 - i, 0xe299ff);
+        }
+      }
+      for (const y of [1, 13]) m.rect(2, y, 12, 2, 0xd780ff);
+      m.rect(7, 7, 2, 4, W);
+      break;
+    case PW.RECHARGE: // shield with a white cross
+      for (let y = 1; y < 15; y++) {
+        const inset = Math.max(0, y - 9);
+        m.rect(2 + inset, y, 12 - 2 * inset, 1, 0x74eaff);
+        if (y > 1 && y < 14) m.rect(3 + inset, y, 10 - 2 * inset, 1, 0x173c88);
+      }
+      m.rect(7, 3, 2, 8, W);
+      m.rect(4, 6, 8, 2, W);
       break;
   }
   return maskArt(m, 0.95, 0.5);
@@ -661,7 +705,7 @@ export function buildAtlas(): Atlas {
     g: [0x5a5a5e, 0.4, 0.1],
     d: [0x2a2a2e, 0.35, 0.05],
   }));
-  for (let i = 0; i < 10; i++) at.add(`pw${i}`, powerIcon(i));
+  PW_NAMES.forEach((_, i) => at.add(`pw${i}`, powerIcon(i)));
   [3.5, 6, 7.6].forEach((r, i) => at.add(`boom${i}`, explosionArt(16, r, i * 3 + 1)));
   [11, 15.5].forEach((r, i) => at.add(`bigboom${i}`, explosionArt(32, r, i * 5 + 2)));
   [0.35, 0.6, 0.85, 1].forEach((s, i) => at.add(`spawn${i}`, spawnArt(s)));

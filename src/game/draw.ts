@@ -270,6 +270,24 @@ function drawTank(r: Renderer, w: World, t: Tank, head: number, time: number): v
   const x = Math.round(ox + t.x - DX[t.dir] * rec);
   const y = Math.round(oy + t.y - DY[t.dir] * rec);
   if (t.hover) r.glow(x + 8, y + 8, 13, [0.3, 0.6, 1.0], 0.5 + 0.2 * Math.sin(time * 9));
+  if (t.isPlayer && w.turbo && t.moving) {
+    for (const side of [-5, 5]) {
+      const d = 10 + ((w.frame >> 1) % 4);
+      const tx = x + 8 - DX[t.dir] * d + DY[t.dir] * side;
+      const ty = y + 8 - DY[t.dir] * d + DX[t.dir] * side;
+      r.fxRect(tx, ty, 1 + Math.abs(DX[t.dir]) * 2, 1 + Math.abs(DY[t.dir]) * 2, [0.2, 1, 0.72], 1.4);
+    }
+  }
+  if (t.magnet > 0) {
+    // Paired sparks spiral inward, blinking during the last two seconds.
+    const phase = (w.frame % 48) / 48;
+    const a = phase * Math.PI * 2;
+    const d = 16 - 7 * phase;
+    if (t.magnet > 120 || (w.frame & 8)) for (const s of [-1, 1]) {
+      r.fxRect(Math.round(x + 7 + s * d * Math.cos(a)), Math.round(y + 7 + s * d * Math.sin(a)),
+        2, 2, s < 0 ? [1, 0.28, 0.2] : [0.25, 0.75, 1], 1.4);
+    }
+  }
   if (w.region) drawCampaignTank(r, w, t, x, y, frame, time); // campaign looks: BABUSYA/DIDO layers, Dominion tanks
   else r.spr(tankSprite(r, t.isPlayer ? `p${t.level}` : `e${t.etype}`, frame), x, y, t.dir, tankTint(t, w), MAT_STD, t.hover ? 0.12 : 0, 1, t.flash > 0 ? 0.7 : 0);
   if (w.region && !t.isPlayer && BRACKET_ENVS.has(w.env) && !w.ai?.isHull(t)) drawEnemyBracket(r, x, y);
@@ -425,25 +443,30 @@ function drawDepot(r: Renderer, d: DepotState, time: number): void {
   }
 }
 
+const PICKUP_LOOK: Record<World['pickups'][number]['kind'], [string, V3, number]> = {
+  scrap: ['itemScrap', [0.85, 0.9, 1], 5],
+  part: ['itemCrate', [1, 0.85, 0.45], 2],
+  repair: ['itemRepair', [0.3, 1, 0.6], 4],
+  magnet: ['itemMagnet', [0.45, 0.8, 1], 2],
+};
+
 function drawPickup(r: Renderer, p: World['pickups'][number], time: number): void {
   const { ox, oy } = view;
   const sx = ox + p.x;
   const sy = oy + p.y;
   if (!onView(sx, sy, 20) || !World.pickupVisible(p)) return;
-  // the item itself (a heap of scrap, a wooden parts crate: src/art/campaign-items.ts), no ring or halo round it;
-  // a glint runs over it now and then, and a faint light keeps it visible at night
-  const part = p.kind === 'part';
-  const s = r.atlas.S[part ? 'itemCrate' : 'itemScrap'];
+  // A glint runs over the item now and then. A faint light keeps it visible at night.
+  const [sprite, c, glintX] = PICKUP_LOOK[p.kind];
+  const s = r.atlas.S[sprite];
   const x0 = Math.round(sx - s.w / 2);
   const y0 = Math.round(sy - s.h / 2);
   r.spr(s, x0, y0, 0, WHITE, MAT_STD, 0.05, 1);
-  const c: V3 = part ? [1.0, 0.85, 0.45] : [0.85, 0.9, 1.0];
-  r.light(sx, sy - 3, 10, part ? 18 : 15, c[0] * 0.22, c[1] * 0.22, c[2] * 0.22, false);
+  r.light(sx, sy - 3, 10, p.kind === 'scrap' ? 15 : 18, c[0] * 0.22, c[1] * 0.22, c[2] * 0.22, false);
   const cyc = (time * 0.8 + (p.x * 0.013 + p.y * 0.029)) % 1;
   if (cyc < 0.14) {
     const k = Math.sin((cyc / 0.14) * Math.PI);
-    const gx = x0 + (part ? 2 : 5);
-    const gy = y0 + (part ? 1 : 1);
+    const gx = x0 + glintX;
+    const gy = y0 + 1;
     r.fxRect(gx, gy, 1, 1, [1, 1, 0.9], 3 * k);
     r.fxRect(gx - 1, gy, 3, 1, [1, 1, 0.9], 1.2 * k);
     r.fxRect(gx, gy - 1, 1, 3, [1, 1, 0.9], 1.2 * k);
@@ -560,15 +583,19 @@ export function drawWorld(r: Renderer, w: World, time: number, weather: Weather,
   drawCells(r, map.c, map.w, map.h, ox, oy, 1, cells);
 
   r.top = true;
-  for (const p of w.pickups) drawPickup(r, p, time);
+  for (const p of w.pickups) {
+    // A full tank leaves a kit behind. Keep its turret visible while parked on top of it.
+    if (p.kind === 'repair' && w.players.some(t => t?.alive && !t.spawn && Math.abs(t.cx - p.x) < 10 && Math.abs(t.cy - p.y) < 10)) continue;
+    drawPickup(r, p, time);
+  }
   const pw = w.power;
   if (pw) {
     const left = 60 * 25 - pw.t;
     const vis = left < 180 ? (pw.t >> 2) & 1 : (pw.t >> 3) % 4 !== 0;
     const col = PW_COLORS[pw.type];
-    const pulse = 0.7 + 0.3 * Math.sin(time * 6);
-    if (vis) r.spr(S[`pw${pw.type}`], ox + pw.x, oy + pw.y, 0, WHITE, MAT_STD, 0.05, 1);
-    r.glow(ox + pw.x + 8, oy + pw.y + 8, 14, col, 0.5 * pulse);
+    const pulse = 0.32 + 0.13 * Math.sin(time * 6);
+    if (vis) r.spr(S[`pw${pw.type}`], ox + pw.x, oy + pw.y, 0, WHITE, MAT_STD, 0.05, 0.55);
+    r.glow(ox + pw.x + 8, oy + pw.y + 8, 14, col, 0.22 * pulse);
     r.light(ox + pw.x + 8, oy + pw.y + 8, 16, 48, col[0] * pulse, col[1] * pulse, col[2] * pulse, false);
   }
   r.top = false;

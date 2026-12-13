@@ -1,4 +1,4 @@
-// Campaign tank looks (arcade tanks are untouched; see sprites.ts tankArt).
+// Campaign tank looks (see sprites.ts tankArt for arcade).
 // - BABUSYA (player 1) and DIDO (player 2): a captured Dominion tank patched up by farmers. Drawn as layers, all
 //   16 x 16 facing up and rotated together: the hull (farm paint over the Dominion olive, rust, a tarp), the tracks
 //   (stock, or the fitted ones), then one overlay per fitted part, the crooked aerial with our flag, and kill tallies
@@ -55,6 +55,9 @@ const HULL_PAL: Pal = {
   m: [0x9a9c94, 0.6, 0.45],
   n: [0x3e403a, 0.58, 0.3],
   h: [0xdcdcd0, 0.58, 0.55], // a bolt head
+  L: [0xfff6ce, 0.6, 0.45, 0, 0xaf8c48], // recessed headlamps
+  R: [0xe53e22, 0.58, 0.2, 0, 0x690c04],
+  v: [0x68cde0, 0.64, 0.65, 0, 0x164354], // hatch glass
   B: [0xa4a69c, 0.68, 0.55], // barrel, lit side
   b: [0x5c5e56, 0.68, 0.45],
   y: [0xd6c088, 0.66, 0.05], // tape on the barrel, rope on the tarp
@@ -63,25 +66,25 @@ const HULL_PAL: Pal = {
 };
 // DIDO carries firewood instead of a tarp
 const DIDO_PAL: Pal = { ...HULL_PAL, w: [0x5a3c22, 0.62, 0.04], W: [0x8c6236, 0.65, 0.05], y: [0xb89a64, 0.66, 0.05] };
-const TURRET: Zone = [5, 6, 10, 12, 0.16];
+const TURRET: Zone = [5, 6, 10, 11, 0.16];
 
-/** Stock hull: half-painted, rust, an olive panel, a taped barrel, the turret only half yellow, a tarp on the back. */
+/** Stock hull: chipped paint, taped barrel, raised hatch, reclaimed olive panel and a strapped roll on the back. */
 const HULL = [
   '................',
   '.......nn.......',
-  '...qPPPBbPPqq...',
-  '...pPuUyyPPPq...',
-  '...pOooBbPpPq...',
-  '...poodBbPPPq...',
-  '...pPPKmnKPPq...',
-  '...pPKPPOoKPq...',
-  '...qPKPpOdKUq...',
-  '...pPKPnnoKuq...',
-  '...oOKpnndKPq...',
-  '...oOKqpodKpq...',
-  '...pPPKKKKqPq...',
-  '...pwWWyWwwoq...',
-  '...qwwwywwdnq...',
+  '....LPPBbPPL....',
+  '...PPpUyyppPP...',
+  '...pOooBbPppq...',
+  '...phqKmnKqhq...',
+  '...pPKPPPPKpq...',
+  '...pKPPPPoOKq...',
+  '...qKPPvvpoKq...',
+  '...pKPpKKpoKq...',
+  '...oKpPPppoKq...',
+  '...oPKqqqqKPu...',
+  '...phpKKKKphq...',
+  '...pWyWWWyWnq...',
+  '...RwywwwywnR...',
   '................',
 ];
 
@@ -124,7 +127,7 @@ function trackArt(kind: TrackKind, frame: number): PixelArt {
         let h = link ? 0.47 : 0.44;
         // links in soft contrast so the tracks read as one dark band round the yellow hull, not stripes
         if (kind === 'stock') {
-          c = link ? 0x524e46 : 0x36342e;
+          c = link ? 0x858179 : 0x42413c;
           // mismatched links: a rusty pair off another tank on each side
           if ((side === 0 && (y === 4 || y === 5)) || (side === 1 && (y === 10 || y === 11))) c = link ? 0x7e4c2c : 0x54301a;
         } else if (kind === 'wide-tracks') {
@@ -139,7 +142,8 @@ function trackArt(kind: TrackKind, frame: number): PixelArt {
         } else {
           c = link ? 0x3c3c40 : 0x26262a;
         }
-        if (edge && kind !== 'racing-tracks') c = shade(c, 0.74);
+        if (edge && kind !== 'racing-tracks') c = shade(c, outer ? 0.48 : 0.74);
+        if (outer && (y === 1 || y === 14)) continue;
         if (y === 1 || y === 14) c = 0x1e1c18;
         a.set(x, y, c, h, kind === 'racing-tracks' ? 0.6 : 0.3, 0);
       }
@@ -155,6 +159,13 @@ function trackArt(kind: TrackKind, frame: number): PixelArt {
     P(13, 1, 'p');
     P(14, 1, 'P');
     P(15, 1, 'q');
+    for (const x of [2, 13]) {
+      P(x, 2, 'P');
+      P(x, 3, 'p');
+      P(x, 4, 'q');
+      P(x, 12, 'P');
+      P(x, 13, 'q');
+    }
   } else if (kind === 'wide-tracks') {
     for (let x = 0; x < 4; x++) { P(x, 1, x === 3 ? 'q' : 'P'); P(15 - x, 1, x === 3 ? 'q' : 'P'); }
   } else if (kind === 'army-tracks') {

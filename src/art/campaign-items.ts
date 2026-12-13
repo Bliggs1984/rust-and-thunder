@@ -63,6 +63,38 @@ const CRATE_PAL: Pal = {
   W: [0xc08848], w: [0x9a6432], d: [0x5e3a1a], n: [0x2a2a2a, undefined, 0.6], c: [0xf0e0b0, undefined, 0.3, 0x141008],
 };
 
+// Enamel toolbox and a horseshoe magnet with bright steel tips.
+const REPAIR = [
+  '...KKKKK...',
+  '..KhhhhhK..',
+  '.KKKKKKKKK.',
+  'KGGGGGGGGGK',
+  'KgddWWWddgK',
+  'KgddWWWddgK',
+  'KgWWWWWWWgK',
+  'KgddWWWddgK',
+  'KgddWWWddgK',
+  'KgggggggggK',
+  '.KKKKKKKKK.',
+];
+const MAGNET = [
+  '.KKK...KKK.',
+  'KWWWK.KWWWK',
+  'KhhhK.KhhhK',
+  'KRRrK.KBbbK',
+  'KRRrK.KBbbK',
+  'KRRrK.KBbbK',
+  'KRRrK.KBbbK',
+  'KRRrKKKBbbK',
+  '.KRRRBBbbK.',
+  '..KrrbbbK..',
+  '...KKKKK...',
+];
+const FIELD_PAL: Pal = {
+  W: [0xffffea, 0.49, 0.4, 0x606052], h: [0xb6bec8], G: [0x69ffaf], g: [0x29ac6d], d: [0x116041],
+  R: [0xff5141, 0.46, 0.4, 0x501008], r: [0xb01e31], B: [0x75daff, 0.46, 0.4, 0x084860], b: [0x3275dc],
+};
+
 /** A supply drop: the parachute lying crumpled behind an olive crate with a yellow cross, cords between. */
 const DROP = [
   '...KKKKKKKKK....',
@@ -240,6 +272,8 @@ function waving(rows: string[]): string[] {
 export function addCampaignItemSprites(at: Atlas): void {
   at.add('itemScrap', art(SCRAP, SCRAP_PAL, 0.34, 0.7));
   at.add('itemCrate', art(CRATE, CRATE_PAL, 0.42, 0.2));
+  at.add('itemRepair', art(REPAIR, FIELD_PAL, 0.43));
+  at.add('itemMagnet', art(MAGNET, FIELD_PAL, 0.43, 0.5));
   at.add('evDrop', art(DROP, DROP_PAL, 0.4));
   at.add('evGen', art(GEN, GEN_PAL, 0.5, 0.4));
   at.add('evRadio', art(RADIO, RADIO_PAL, 0.42, 0.3));

@@ -107,6 +107,8 @@
 .seg i { width: 12px; height: 8px; background: #15171b; box-shadow: 0 0 0 1px var(--line); }
 .seg i.on { background: var(--blue); box-shadow: 0 0 0 1px var(--line), inset 0 -2px 0 #3050c0; }
 .seg.amber i.on { background: var(--gold); box-shadow: 0 0 0 1px var(--line), inset 0 -2px 0 var(--orange); }
+.seg.mint i.on { background: #60ffd0; box-shadow: 0 0 0 1px var(--line), inset 0 -2px 0 #209870; }
+.seg.violet i.on { background: #df9bff; box-shadow: 0 0 0 1px var(--line), inset 0 -2px 0 #8852c4; }
 .icons { display: flex; gap: 4px; align-items: center; }
 .icons img { width: 32px; height: 32px; }
 .icons img.off { opacity: 0.18; filter: grayscale(1); }

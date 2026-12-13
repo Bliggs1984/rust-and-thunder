@@ -59,11 +59,19 @@ export const PW = {
   SHIP: 7,
   EMP: 8,
   RICOCHET: 9,
+  TURBO: 10,
+  SLOW: 11,
+  RECHARGE: 12,
 };
-export const PW_NAMES = ['SHIELD', 'FREEZE', 'FORTRESS', 'POWER UP', 'GRENADE', '1UP', 'MAX GUN', 'HOVER', 'EMP BLAST', 'RICOCHET'];
+export const BOOST_FRAMES = 8 * 60;
+export const PW_NAMES = [
+  'SHIELD', 'FREEZE', 'FORTRESS', 'POWER UP', 'GRENADE', '1UP', 'MAX GUN', 'HOVER', 'EMP BLAST', 'RICOCHET',
+  'TURBO', 'SLOW SHELLS', 'BASE RECHARGED',
+];
 export const PW_COLORS: [number, number, number][] = [
   [0.5, 0.9, 1.0], [0.6, 0.7, 1.0], [1.0, 0.75, 0.4], [1.0, 0.9, 0.3], [0.6, 1.0, 0.4],
   [1.0, 0.7, 0.2], [1.0, 0.5, 0.3], [0.4, 0.7, 1.0], [0.4, 0.6, 1.0], [1.0, 0.6, 0.2],
+  [0.2, 1.0, 0.72], [0.82, 0.45, 1.0], [0.3, 0.85, 1.0],
 ];
 
 // Campaign ground kinds (RegionSpec.kinds, one per cell; visual only: the cell type stays EMPTY where tanks drive).

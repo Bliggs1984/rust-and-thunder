@@ -438,8 +438,7 @@ interface TickState {
   kills: number[];
   towns: number;
   depots: number;
-  patches: number;
-  armour: number[];
+  patchReady: number[];
   still: number[];
   seenB: WeakSet<Bullet>;
   steady: Set<Bullet>;
@@ -453,8 +452,8 @@ function tickState(w: World): TickState {
   let s = TICK.get(w);
   if (!s) {
     s = {
-      kills: killCount(w), towns: w.stats.townsFreed, depots: w.stats.depots, patches: w.stats.patches,
-      armour: w.players.map((t) => t?.armour ?? 0), still: [0, 0], seenB: new WeakSet(), steady: new Set(), seenP: new WeakSet(),
+      kills: killCount(w), towns: w.stats.townsFreed, depots: w.stats.depots, patchReady: [0, 0],
+      still: [0, 0], seenB: new WeakSet(), steady: new Set(), seenP: new WeakSet(),
       said: new Set(), steadyHits: 0,
     };
     for (const p of w.pickups) s.seenP.add(p);
@@ -522,17 +521,16 @@ export function crewTick(w: World, run: RunState): void {
 
   // ----- SPANNER: patches mend +1 more -----
   const spanner = aboard(crew).some((m) => m.id === 'yurko');
-  if (w.stats.patches > s.patches && spanner) {
-    w.players.forEach((t, i) => {
-      if (!t || !t.alive) return;
-      if (t.armour > (s.armour[i] ?? 0) && t.armour < t.armourMax) {
-        const add = Math.min(SPANNER_PATCH_BONUS, t.armourMax - t.armour);
-        t.armour += add;
-        w.popups.push({ x: t.cx + 8, y: t.cy - 10, text: `+${add} SPANNER`, t: 0, col: [0.5, 1, 0.5] });
-      }
-    });
+  // Only a field patch starts a cooldown. A co-op partner can pick up a kit on the same frame.
+  for (let i = 0; i < w.nPlayers; i++) {
+    if (w.patchReady[i] === s.patchReady[i]) continue;
+    s.patchReady[i] = w.patchReady[i];
+    const t = w.players[i];
+    if (!spanner || !t?.alive || t.armour >= t.armourMax) continue;
+    const add = Math.min(SPANNER_PATCH_BONUS, t.armourMax - t.armour);
+    t.armour += add;
+    w.popups.push({ x: t.cx + 8, y: t.cy - 10, text: `+${add} SPANNER`, t: 0, col: [0.5, 1, 0.5] });
   }
-  s.patches = w.stats.patches;
 
   // ----- SCRAP SENSE: wreck scrap dropped this update -----
   const sense = worldPerk(w, 'scrap-sense');
@@ -583,5 +581,4 @@ export function crewTick(w: World, run: RunState): void {
     if (d) sayOnce(w, s, d);
     if (e.hp <= 0) w.killEnemy(e, b.owner.player);
   }
-  s.armour = w.players.map((t) => t?.armour ?? 0);
 }

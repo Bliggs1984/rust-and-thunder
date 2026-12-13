@@ -1,6 +1,6 @@
 import {
   BRICK, DOWN, DX, DY, E_SPAWN, EAGLE_X, EAGLE_Y, EMPTY, ENEMY, ICE, LEFT, NN, P_SPAWN, PLAYER_SPEED, PW, RIGHT,
-  STEEL, TREES, UP, WATER, PW_NAMES,
+  STEEL, TREES, UP, WATER, PW_NAMES, BOOST_FRAMES,
 } from './constants';
 import { AiDirector } from './ai';
 import { Abilities } from './abilities';
@@ -56,6 +56,8 @@ const SCRAP_DROP = [2, 2, 3, 4];
  * rest basic. The first regions are mostly basic tanks while BABUSYA is bare (2026-11-18 curve; all were 0.15, 0.2, 0.2). */
 const REGION_MIX: [number, number, number][] = [[0.05, 0.1, 0.2], [0.05, 0.12, 0.2], [0.08, 0.12, 0.2], [0.15, 0.2, 0.2]];
 const PART_CHANCE = 0.1;
+const REPAIR_CHANCE = 0.08;
+const MAGNET_CHANCE = 0.06;
 const PICKUP_LIFE = 60 * 30;
 const PICKUP_BLINK = 60 * 5;
 const VET_XP = [0.25, 0.3, 0.4, 0.5];
@@ -134,7 +136,7 @@ export interface PInput {
 
 // ---------- campaign (region mode) state; see CAMPAIGN.md ----------
 /** Something to drive over and collect. */
-export interface Pickup { x: number; y: number; kind: 'scrap' | 'part'; amount: number; t: number }
+export interface Pickup { x: number; y: number; kind: 'scrap' | 'part' | 'repair' | 'magnet'; amount: number; t: number }
 /** A region town at play time. */
 export interface TownState { name: string; rect: [number, number, number, number]; cx: number; cy: number; freed: boolean; progress: number }
 /** Hit-stop frames (60 per second): a tank kill by a player, a boss part breaking (app.ts watches the parts). */
@@ -157,6 +159,7 @@ export class Tank {
   alive = true;
   spawn = 0;
   shield = 0;
+  magnet = 0; // campaign: frames of salvage attraction for this player
   frozen = 0;
   stun = 0;
   cooldown = 0;
@@ -273,6 +276,8 @@ export class World {
   spawnInterval: number;
   respawn = [0, 0];
   freeze = 0;
+  turbo = 0;
+  slowShells = 0;
   shovel = 0;
   /** False in region mode: no eagle, fortress, base shield or base game over. */
   hasBase = true;
@@ -672,6 +677,8 @@ export class World {
     this.events?.update(); // Phase 5 events hook
     this.arena?.update(); // ?arena= test map (after tricks: it replaces their mines and teams once they exist)
     this.updateBullets();
+    if (this.turbo > 0) this.turbo--;
+    if (this.slowShells > 0) this.slowShells--;
     this.updatePower();
     if (this.region) {
       this.updatePickups();
@@ -728,6 +735,7 @@ export class World {
       return;
     }
     if (t.shield > 0) t.shield--;
+    if (t.magnet > 0) t.magnet--;
     if (t.cooldown > 0) t.cooldown--;
     if (t.recoil > 0) t.recoil--;
     if (t.flash > 0) t.flash--;
@@ -739,14 +747,15 @@ export class World {
       t.frozen--;
       return;
     }
+    const speed = PLAYER_SPEED * t.speedMul * (this.turbo > 0 ? 1.5 : 1);
     if (inp.dir >= 0) {
       this.turn(t, inp.dir);
-      this.move(t, PLAYER_SPEED * t.speedMul);
+      this.move(t, speed);
       t.moving = true;
       t.slide = this.onIce(t) ? 28 : 0;
     } else if (t.slide > 0) {
       t.slide--;
-      if (!this.onIce(t) || !this.move(t, PLAYER_SPEED * t.speedMul)) t.slide = 0;
+      if (!this.onIce(t) || !this.move(t, speed)) t.slide = 0;
     }
     if (inp.fire && t.cooldown === 0) this.fire(t);
   }
@@ -893,8 +902,9 @@ export class World {
   updateBullets(): void {
     for (const b of this.bullets) {
       if (!b.alive) continue;
-      const steps = Math.ceil(b.speed);
-      const st = b.speed / steps;
+      const speed = this.slowShells > 0 && !b.owner.isPlayer ? b.speed * 0.5 : b.speed;
+      const steps = Math.ceil(speed);
+      const st = speed / steps;
       for (let s = 0; s < steps && b.alive; s++) {
         b.x += b.ux * st;
         b.y += b.uy * st;
@@ -1178,13 +1188,16 @@ export class World {
   }
 
   // ---------- campaign: salvage, veterancy, patching, towns (region mode only) ----------
-  /** A wreck leaves scrap, and now and then a part. */
+  /** Guaranteed scrap and at most one extra. Keep the original chance of a part. */
   dropLoot(t: Tank): void {
     const amount = Math.round(SCRAP_DROP[t.etype] * (0.8 + rand() * 0.4));
     this.pickups.push({ x: t.cx, y: t.cy, kind: 'scrap', amount, t: 0 });
-    if (rand() < PART_CHANCE) {
+    const roll = rand();
+    if (roll < PART_CHANCE + REPAIR_CHANCE + MAGNET_CHANCE) {
+      const kind = roll < PART_CHANCE ? 'part' : roll < PART_CHANCE + REPAIR_CHANCE ? 'repair' : 'magnet';
       const a = rand() * Math.PI * 2;
-      this.pickups.push({ x: t.cx + Math.cos(a) * 7, y: t.cy + Math.sin(a) * 7, kind: 'part', amount: 1, t: 0 });
+      const offset = kind === 'part' ? 7 : 9;
+      this.pickups.push({ x: t.cx + Math.cos(a) * offset, y: t.cy + Math.sin(a) * offset, kind, amount: kind === 'repair' ? 2 : 1, t: 0 });
     }
     if (this.pickups.length > 60) this.pickups.splice(0, this.pickups.length - 60);
   }
@@ -1195,22 +1208,45 @@ export class World {
     const keep: Pickup[] = [];
     for (const p of this.pickups) {
       if (++p.t > PICKUP_LIFE) continue;
+      // Only metal salvage slides in. In co-op the nearer magnet wins.
+      if (p.kind === 'scrap' || p.kind === 'part') {
+        let target: Tank | undefined;
+        let distance = 64;
+        for (const t of pl) {
+          if (!t.magnet) continue;
+          const d = Math.hypot(t.cx - p.x, t.cy - p.y);
+          if (d < distance) { target = t; distance = d; }
+        }
+        if (target && distance > 3) {
+          p.x += (target.cx - p.x) * 3 / distance;
+          p.y += (target.cy - p.y) * 3 / distance;
+        }
+      }
       let taken = false;
       for (const t of pl) {
         if (Math.abs(t.cx - p.x) < 10 && Math.abs(t.cy - p.y) < 10) {
+          if (p.kind === 'repair' && t.armour >= t.armourMax) continue;
           taken = true;
           if (p.kind === 'scrap') {
             this.scrap += p.amount;
             this.stats.scrapPicked += p.amount;
             this.popups.push({ x: p.x, y: p.y - 4, text: `+${p.amount} SCRAP`, t: 0, col: [1, 0.85, 0.4] });
-          } else {
+          } else if (p.kind === 'part') {
             this.partsFound += p.amount;
             this.stats.partsPicked += p.amount;
             const id = this.rollFound(true); // Phase 2 run loop: stripped from the wreck
             const name = id ? partById(id)?.name : undefined;
             this.popups.push({ x: p.x, y: p.y - 4, text: name ? `+${name}` : '+1 PART', t: 0, col: [0.6, 0.9, 1] });
+          } else if (p.kind === 'repair') {
+            const gain = Math.min(p.amount, t.armourMax - t.armour);
+            t.armour += gain;
+            if (t.armour > LOW_ARMOUR) this.lowWarned[t.player] = false;
+            this.note(`+${gain} ARMOUR`, 'power');
+          } else {
+            t.magnet = 600;
+            this.note('MAGNET 10S', 'power');
           }
-          this.snd(p.kind === 'part' ? 'part' : 'scrap', p.x, 0.8);
+          this.snd(p.kind === 'magnet' ? 'pickup' : p.kind === 'repair' ? 'patch' : p.kind, p.x, 0.8);
           break;
         }
       }
@@ -1529,33 +1565,20 @@ export class World {
   // ---------- power-ups ----------
   spawnPower(): void {
     if (this.region) return; // arcade only: the campaign has no star/shield/clock/... pickups (loot, scrap and parts instead)
-    const w =[1, 1, this.hasBase ? 1 : 0, 2.2, 1, 0.8, 0.5, this.hasWater ? 0.9 : 0.15, 0.9, 0.9];
+    const w = [
+      1, 1, this.hasBase ? 1 : 0, 2.2, 1, 0.8, 0.5, this.hasWater ? 0.9 : 0.15, 0.9, 0.9,
+      this.turbo ? 0 : 0.85, this.slowShells ? 0 : 0.85, this.hasBase && this.eagleAlive && !this.baseShield ? 1.4 : 0,
+    ];
     let r = rand() * w.reduce((a, b) => a + b, 0);
     let type = 0;
     for (; type < w.length - 1; type++) {
       if (r < w[type]) break;
       r -= w[type];
     }
-    const pl = this.region ? this.livePlayers() : [];
-    if (this.region && !pl.length) return;
     for (let i = 0; i < 40; i++) {
-      let x: number;
-      let y: number;
-      if (this.region) {
-        // near a live player, on the 8 px grid, inside the map and reachable for a tank
-        const p = pl[randInt(pl.length)];
-        const a = rand() * Math.PI * 2;
-        const r = 40 + rand() * 110;
-        x = Math.round((p.x + Math.cos(a) * r) / 8) * 8;
-        y = Math.round((p.y + Math.sin(a) * r) / 8) * 8;
-        if (x < 0 || y < 0 || x > this.pxW - 16 || y > this.pxH - 16) continue;
-        if (this.map.any(x, y, 16, 16, (c) => c === STEEL || c === WATER || c === BRICK)) continue;
-        if (this.flowP.nw && !Number.isFinite(this.flowP.at(x >> 3, y >> 3))) continue;
-      } else {
-        x = randInt(25) * 8;
-        y = randInt(23) * 8;
-        if (overlap(x, y, 16, 16, 80, 176, 48, 32)) continue;
-      }
+      const x = randInt(25) * 8;
+      const y = randInt(23) * 8;
+      if (overlap(x, y, 16, 16, 80, 176, 48, 32)) continue;
       if (this.map.any(x + 4, y + 4, 8, 8, (c) => c === STEEL || c === WATER)) continue;
       this.power = { x, y, type, t: 0 };
       this.snd('powerup', x + 8);
@@ -1608,6 +1631,14 @@ export class World {
         this.flashes.push({ x: t.cx, y: t.cy, t: 0, max: 30, r: 140, col: [0.4, 0.6, 1.0], z: 20 });
         break;
       case PW.RICOCHET: t.ricochet = st.ricochet = true; break;
+      case PW.TURBO: this.turbo = BOOST_FRAMES; break;
+      case PW.SLOW: this.slowShells = BOOST_FRAMES; break;
+      case PW.RECHARGE:
+        if (!this.hasBase || !this.eagleAlive || this.baseShield) return;
+        this.baseShield = 1;
+        this.baseShieldHit = 0;
+        this.shocks.push({ x: EAGLE_X + 8, y: EAGLE_Y + 8, t: 0, max: 24, size: 0.6 });
+        break;
     }
     this.addScore(t.player, 500);
     this.popups.push({ x: t.cx, y: t.cy, text: '500', t: 0, col: [1, 1, 1] });

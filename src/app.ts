@@ -2,7 +2,7 @@ import { NH, NW, type Renderer } from './gl/renderer';
 import type { Input } from './input';
 import { REGION_THEMES, type MusicMode, type Sound } from './audio';
 import { FONT } from './art/font';
-import { BRICK, MAT_GROUND } from './game/constants';
+import { BRICK, MAT_GROUND, PW } from './game/constants';
 import { regionBot } from './game/bot';
 import { Camera } from './game/camera';
 import { BOSS } from './game/boss'; // Phase 4 bosses
@@ -1199,6 +1199,11 @@ export class App {
     ['Digit1', 'Digit2', 'Digit3', 'Digit4', 'Digit5', 'Digit6', 'Digit7', 'Digit8', 'Digit9', 'Digit0'].forEach((code, i) => {
       if (powerKeys && inp.hit(code) && p) w.applyPower(p, i);
     });
+    if (!w.region && p) {
+      if (inp.hit('Minus')) w.applyPower(p, PW.TURBO);
+      if (inp.hit('Equal')) w.applyPower(p, PW.SLOW);
+      if (inp.hit('Backquote')) w.applyPower(p, PW.RECHARGE);
+    }
     if (inp.hit('KeyB')) w.spawnPower();
     if (inp.hit('KeyL')) this.weather.flash = 1;
     if (inp.hit('KeyO')) w.destroyEagle();

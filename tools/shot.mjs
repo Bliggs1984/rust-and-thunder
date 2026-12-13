@@ -923,7 +923,8 @@ const GAL_ENEMY = `for (let e = 0; e < 4; e++) for (let d = 0; d < 4; d++) mk(40
   for (let e = 0; e < 4; e++) mk(240 + e * 40, 30, 2, { isEnemy: true, etype: e, hp: e === 3 ? 4 : 1, dist: 2 });
   mk(240, 90, 1, { isEnemy: true, etype: 3, hp: 2 }); mk(280, 90, 1, { isEnemy: true, etype: 3, hp: 3 }); mk(320, 90, 1, { isEnemy: true, etype: 0, bonus: true });`;
 // pickups and map events: scrap, parts crates, every event person, objective objects
-const GAL_ITEMS = `pk(40, 40, 'scrap'); pk(70, 40, 'part'); pk(100, 40, 'scrap'); pk(130, 40, 'part');
+const GAL_ITEMS = `pk(40, 40, 'scrap'); pk(70, 40, 'part'); pk(100, 40, 'repair'); pk(130, 40, 'magnet');
+  mk(164, 32, 0, { magnet: 360 }); pk(212, 40, 'scrap'); pk(221, 40, 'repair'); pk(256, 40, 'scrap'); pk(265, 40, 'magnet');
   ev('minefield', 40, 110, 'OLHA', true); ev('tractor', 90, 110, 'PETRO'); ev('handcar', 140, 110, 'IVAN'); ev('nets', 190, 110, 'LEV'); ev('cache', 240, 110); ev('wounded', 290, 110, 'DMYTRO', true); ev('cellar', 340, 110, 'MILA'); ev('snowdrift', 390, 110, 'BOHDAN');
   ev('drop', 40, 180); ev('salvage', 90, 180); ev('intercept', 140, 180); ev('bell', 190, 180);
   ob({ ev: ev0.placed[0], kind: 'fetch', then: [], t: 0, fetch: { x: gx + 250, y: gy + 176, look: 'crate', hold: 0, prog: 0, guarded: false } });
@@ -943,6 +944,31 @@ const GAL_SHOTS = (name, body) => ({
 });
 
 const SCENES = {
+  newpowers: {
+    q: 'autostart=1&stage=1', vp: { width: 1536, height: 896 },
+    steps: [WAIT_MODE('play'), 1000, `eval:{ const a = window.__app, w = a.world, p = w.players[0];
+      w.update = () => {}; w.map.clearRect(32, 64, 144, 64); w.enemies = []; w.bullets = [];
+      Object.assign(p, { x: 64, y: 88, spawn: 0, shield: 0, moving: true, dir: 1 });
+      w.baseShield = 0; w.power = { x: 112, y: 88, type: 10, t: 10 }; }`,
+      400, 'shot:turbo', 'eval:{ const w = window.__app.world; w.applyPower(w.players[0], 10); w.power.type = 11; }',
+      400, 'shot:slow-shells', 'eval:{ const w = window.__app.world; w.applyPower(w.players[0], 11); w.power.type = 12; }',
+      400, 'shot:recharge', 'eval:{ const w = window.__app.world; w.applyPower(w.players[0], 12); w.power = null; }',
+      400, 'shot:recharged',
+      `eval:{ const a = window.__app, w = a.world; a.r.crt = true; w.env = 'night';
+        w.power = { x: 112, y: 88, type: 12, t: 10 }; }`, 900, 'shot:recharge-night',
+      ENV('rain'), 700, 'shot:recharge-rain'],
+  },
+  arcadegarage: {
+    q: 'autostart=1&stage=1', vp: { width: 1536, height: 896 },
+    steps: [WAIT_MODE('play'), 500, `eval:{ const a = window.__app, w = a.world, p = w.players[0];
+      a.update = () => {}; w.map.clearRect(0, 0, 208, 176); w.env = 'day'; a.weather.set('clear');
+      w.enemies = []; w.bullets = []; w.players = []; w.power = null;
+      for (let i = 0; i < 4; i++) for (let row = 0; row < 4; row++) {
+        const t = Object.assign(Object.create(Object.getPrototypeOf(p)), p, { x: 36 + i * 40, y: 20 + row * 36,
+          spawn: 0, shield: 0, player: row === 3 ? -1 : row % 2, level: i, etype: i, hp: i === 3 ? 4 : 1, dir: row === 2 ? 1 : 0 });
+        w.enemies.push(t);
+      } }`, 450, 'shot:arcade-garage', ENV('night'), 500, 'shot:arcade-garage-night'],
+  },
   galstock: GAL_SHOTS('gal-stock', GAL_STOCK),
   galparts: GAL_SHOTS('gal-parts', GAL_PARTS),
   galenemy: GAL_SHOTS('gal-enemy', GAL_ENEMY),

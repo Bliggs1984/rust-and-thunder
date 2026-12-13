@@ -32,7 +32,9 @@ the flagship's deck MG shoot some drones down until you destroy them; the helico
 get through while it flies low, one per pass ("DECOYED"). A bar
 at the top shows its parts while it is near. It is worth 25-100 scrap and two captured parts. Supply depots are optional:
 six shells destroy the fuel tanks or ammo stack in the middle for 30 scrap and a part. Your tank has armour
-(about 4 hits), wrecks drop scrap and parts, and 4 patches armour (a charge or 15 scrap; then 15 s before that tank can patch again: the slot shows a dark wipe and the seconds left). Keys 1-4 are the ability
+(about 4 hits). Wrecks drop scrap and sometimes a part, a green repair kit or a magnet. Kits restore up to 2 armour
+and stay on the ground if you're at full strength. A magnet pulls nearby scrap and parts to your tank for 10 seconds.
+Press 4 to patch armour with a charge or 15 scrap. The slot counts down the 15 seconds before you can patch again. Keys 1-4 are the ability
 buttons (co-op: player 2 uses numpad 1-4), TAB opens the big map. Gamepad: hold LB or RB and press the d-pad for
 abilities, Back/View for the map.
 
@@ -65,8 +67,8 @@ map events still finished; the boss starts over at full strength. See CAMPAIGN.m
 - **Interface in the game's own style:** riveted steel panels and the game's pixel font, with sprite icons for lives, power and gear. Side panels show the stage, incoming tanks and base status. Stage cards, a results screen, pop-up messages and a settings menu (music and effects volume, CRT filter, FPS counter).
 - **Modern sound:** layered cannon shots, deep explosions with reverb, sounds placed left or right by where they happen, an engine rumble, rain and wind, and generated synthwave music. In the campaign each region has its own folk tune, with drums and bass that come in when enemies are near; bosses get folk metal.
 - **Smarter enemies:** some find a path to your base, some hunt you, the rest wander like classic arcade tanks.
-- **Base shield** absorbs one hit per stage.
-- **New power-ups:** EMP blast, Ricochet rounds, Hover (cross water), Max Gun, plus the classic set. Arcade only: campaign regions have no flashing bonus tanks and no power-up drops (scrap, parts and loot instead).
+- **Base shield** absorbs one hit. Once it's down, flashing tanks can drop Base Recharge to restore it.
+- **Arcade power-ups** include EMP blast, Ricochet rounds, Hover (cross water), Max Gun and the classic set. Turbo makes both players 50% faster for 8 seconds. Slow Shells halves enemy shot speed for 8 seconds, including shots already in flight.
 - 9 hand-made stages, then endless generated ones. If a PC struggles, the game lowers its own resolution to keep things smooth.
 
 ## For developers
@@ -87,7 +89,8 @@ node tools/play-server.mjs               # keys in, screenshots out: lets an AI 
 
 URL flags for testing: `?mute=1&autostart=1&stage=5&players=2&autoplay=1&debug=1&crt=1`.
 With `debug=1`: N skips the stage, K kills all enemies, B reveals the region's boss (again: destroys it), number keys
-1–0 give each power-up (in campaign regions Shift + 1–0, since the digits are ability keys there). `npm run aisim`
+1–0 give the original ten power-ups (in campaign regions Shift + 1–0, since the digits are ability keys there).
+In arcade, minus gives Turbo, equals gives Slow Shells and backquote recharges a depleted base shield. `npm run aisim`
 checks the campaign enemy AI headless, `npm run bosssim` the bosses (`node tools/shot.mjs bossday bossnight
 bossreveal` for pictures).
 `?region=N` plays campaign test region N (a scrolling map; a throwaway run that is never saved), `?speed=0.25` slows
