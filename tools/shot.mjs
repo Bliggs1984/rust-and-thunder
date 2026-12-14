@@ -40,8 +40,9 @@ r.wind = [0, 0];
 r.resetHistory = true;
 r.clearDecals = true;
 a.draw = (time) => {
-  r.dt = cam.last ? Math.min(0.1, Math.max(0.0005, time - cam.last)) : 1 / 60;
-  if (cam.last) { cam.x += cam.vx * r.dt; cam.y += cam.vy * r.dt; }
+  const dt = cam.last ? Math.min(0.1, Math.max(0.0005, time - cam.last)) : 1 / 60;
+  r.beginFrame(dt);
+  if (cam.last) { cam.x += cam.vx * dt; cam.y += cam.vy * dt; }
   cam.last = time;
   const lr = cam.full ? [0, 0, 256, 224] : [24, 8, 208, 208];
   r.reserve = [0, 0, 0, 0];
@@ -68,8 +69,8 @@ a.draw = (time) => {
   q = P(180, 240); r.light(q[0], q[1], 16, 80, 1.4, 1.0, 0.55, true); r.glow(q[0], q[1], 5, [1.4, 1.0, 0.55], 2);
   q = P(330, 230); r.light(q[0], q[1], 16, 70, 0.4, 0.7, 1.4, true); r.glow(q[0], q[1], 5, [0.4, 0.7, 1.4], 2);
   q = P(250, 100); r.light(q[0], q[1], 16, 70, 1.3, 0.45, 0.2, true); r.glow(q[0], q[1], 5, [1.3, 0.45, 0.2], 2);
-  const f = r.dt * 60;
-  q = P(215, 262); r.dyeSplat(q[0], q[1], 4, 0.08 * f, 0.06 * f, 0.02 * f);
+  const f = r.fluidSteps;
+  if (f) { q = P(215, 262); r.dyeSplat(q[0], q[1], 4, 0.08 * f, 0.06 * f, 0.02 * f); }
   if (cam.burst) {
     cam.burst = 0;
     q = P(190, 225); r.dyeSplat(q[0], q[1], 12, 2.0, 1.0, 0.8); r.velSplat(q[0], q[1], 10, 0, -30);
@@ -106,7 +107,7 @@ const STILL = 'eval:{ const a = window.__app; const r = a.r; const w = a.world; 
   + ' w.power = null; w.shake = 0; for (const p of w.players) if (p) { p.x = 64; p.y = 192; p.dir = 0; p.spawn = 0; p.shield = 0; p.moving = false; p.recoil = 0; p.dist = 0; } }'
   + ' a.weather.drops.forEach((d, i) => { d.x = 24 + (i * 37) % 208; d.y = 8 + (i * 53) % 208; }); a.weather.flash = 0;'
   + ' r.clearDecals = true; r.resetHistory = true;'
-  + ' const ren = r.render.bind(r); r.render = () => { r.dt = 1 / 60; ren(100); }; }';
+  + ' const start = r.beginFrame.bind(r); r.beginFrame = () => start(1 / 60); const ren = r.render.bind(r); r.render = () => ren(100); }';
 // Campaign HUD: fills in the campaign fields the rules / generator agents own (armour, vet, scrap, charges, towns,
 // depots, radio) with the mockup's values. Enemies freeze and the players get a long shield-free stay, so the
 // shots are steady. Argument: 'full' = 5 towns (2 freed) + 3 depots, 'none' = old region without towns, low armour.
@@ -116,6 +117,7 @@ w.freeze = 1e9; for (const p of w.players) if (p) { p.shield = 0; p.spawn = 0; }
 w.scrap = ${kind === 'none' ? 20 : 245}; w.partsFound = ${kind === 'none' ? 0 : 3}; w.charges = ${kind === 'none' ? '[0, 0, 0, 0]' : '[2, 1, 0, 0]'};
 w.players.forEach((p, i) => { if (!p) return; p.armourMax = 10; p.armour = ${kind === 'none' ? 2 : '[7, 3][i]'}; p.vet = [2, 1][i]; p.vetXp = [0.6, 0.35][i]; });
 if (${kind === 'full'}) {
+  a.crewStep = () => {}; // The two fixture towns must not open a recruit card over the HUD.
   const T = (name, cx, cy, freed, progress) => ({ name, rect: [cx - 60, cy - 60, 120, 120], cx, cy, freed, progress });
   w.towns.push(T('TYKHE POLE', Math.round(p0.cx + 40), Math.round(p0.cy - 70), false, 0.6), T('ZOLOTA BALKA', 520, 200, false, 0),
     T('STARI SADY', 660, 440, false, 0), T('VYSHNEVE', 176, 580, true, 1), T('KALYNIVKA', 448, 700, true, 1));
@@ -125,7 +127,7 @@ if (${kind === 'full'}) {
 } else w.radio.push({ who: 'SIGNALS', text: 'NO TOWNS ON THIS MAP. CLEAR THE AREA.' });
 }`;
 const HUDINFO = "eval:(() => { const r = (k) => { const e = document.querySelector(`#chud [data-k=\"${k}\"]`); if (!e) return null; const b = e.getBoundingClientRect(); return [b.x, b.y, b.width, b.height].map(Math.round); }; return { u: getComputedStyle(document.getElementById('chud')).getPropertyValue('--u'), obj: r('obj'), res: r('res'), mm: r('mmp'), cl: r('cl'), rd: r('rd') }; })()";
-const hudSteps = (name, kind = 'full', map = false) => [4500, hudSetup(kind), 2600, HUDINFO, `shot:${name}`,
+const hudSteps = (name, kind = 'full', map = false) => [WAIT_MODE('play'), 1000, hudSetup(kind), 2600, HUDINFO, `shot:${name}`,
   ...(map ? ['key:Tab', 500, `shot:${name}-map`, 'key:Tab'] : [])];
 const NATIVE = 'eval:({ native: [window.__app.r.nw, window.__app.r.nh], view: window.__app.r.view.map(Math.round), k: window.__app.r.k, cam: window.__app.cam && [window.__app.cam.viewW, window.__app.cam.viewH], fps: window.__app.fpsValue })';
 // Campaign rules, an exact situation: the world is frozen (the UI keeps running, so toasts and pop-ups show) and a
@@ -165,6 +167,8 @@ const FREE_ALL = 'eval:{ const w = window.__app.world; w.freeze = 1e9; for (cons
 const RUNINFO = 'eval:({ mode: window.__app.mode, run: window.__app.run, lives: window.__app.ps[0].lives, ease: window.__app.world?.ease })';
 // Phase 3: crew cards whose contents spill (px past the card's bottom), and the run's crew and the world's
 // unlocked abilities, perks and charges
+// A recruit asks after the second town. Leave a long toast behind the card to check modal isolation.
+const RECRUIT_FLAG = "eval:{ const a = window.__app; a.world.freeTown(a.world.towns[1]); a.ui.toast('ARROWS MOVE / SPACE FIRES', 'info', -1, 9000); }";
 const WAIT_RECRUIT = "eval:new Promise((ok) => { const t0 = Date.now(); const id = setInterval(() => { if (window.__app.mode === 'recruit' || Date.now() - t0 > 15000) { clearInterval(id); ok({ mode: window.__app.mode, frame: window.__app.world?.frame }); } }, 50); })";
 const CREWFIT ="eval:[...document.querySelectorAll('#gx .gx-card')].map((c) => c.scrollHeight - c.clientHeight)";
 const CREWINFO = 'eval:({ mode: window.__app.mode, crew: window.__app.run?.crew, unlocked: window.__app.world?.unlocked, perks: [...(window.__app.world?.perks ?? [])], charges: window.__app.world?.charges })';
@@ -213,7 +217,7 @@ const HITSTOP_PROBE = (what) => `eval:new Promise((ok) => { const w = window.__a
 // four enemies (types 0-3) parked 72 px either side of the player, facing away (out of every headlight); frozen
 const ENEMY_RING = `eval:{ const w = window.__app.world; w.freeze = 1e9; if (w.ai) w.ai.update = () => {}; if (w.tricks) w.tricks.update = () => {};
   const p = w.players[0]; p.shield = 0; p.spawn = 0; w.bullets.length = 0;
-  const es = w.enemies.filter((e) => e.alive).slice(0, 4); for (const e of w.enemies) if (!es.includes(e)) e.alive = false;
+  const es = w.enemies.filter((e) => e.alive).slice(0, 4); w.enemies.splice(0, w.enemies.length, ...es);
   const D = [[-72, -24, 3], [72, -24, 1], [-72, 40, 2], [72, 40, 2]];
   es.forEach((e, i) => { const s = w.freeSpotNear(p.x + D[i][0], p.y + D[i][1]); e.x = s[0]; e.y = s[1]; e.dir = D[i][2]; e.etype = i; e.hp = i === 3 ? 4 : 1; e.spawn = 0; e.stun = 0; e.bonus = false; e.flash = 0; });
   w.freeze = 0; w.update = () => {}; es.length; }`;
@@ -943,7 +947,34 @@ const GAL_SHOTS = (name, body) => ({
   steps: [WAIT_MODE('play'), 1200, GAL('day', body), 900, `shot:${name}-day`, ENV('night'), 900, `shot:${name}-night`, ENV('dusk'), 700, `shot:${name}-dusk`, ENV('snow'), 700, `shot:${name}-snow`],
 });
 
+// Real keyboard presses, shared squad slots, independent jammer clocks and a full parts bin.
+const KIT = (n) => [WAIT_MODE('play'), 1500,
+  `eval:{ const w = window.__app.world; w.tricks.auto = false; w.ai.update = () => {}; w.updateEnemy = () => {};
+    w.players.forEach((p,i) => { if (p) p.fitted = { jammer: i ? 'oven-jammer' : 'aerial-jammer', tracks: 'ice-tracks', engine: 'relay-drive' }; });
+    w.charges[1] = 7; w.abil.squads = [1,2].map(i => ({ pi: 0, x: 20*i, y: 40, dir: 0, rockets: 4, reload: 120, t: 0, leaving: 0, sprung: false, spot: 0, fired: 999 }));
+    w.abil.freeSquads; }`, 300, `shot:${n}-ready`, 'key:Digit5', 300, `shot:${n}-active`,
+  `eval:{ const w = window.__app.world; w.abil.squads.push({...w.abil.squads[0],x:60}); w.abil.freeSquads; }`,
+  3900, 'key:Digit6', 300, `shot:${n}-full`,
+  `eval:{ const a = window.__app; a.run.bin = ['scrap-plates', 'sandbags', 'bed-cage', 'reactive', 'tractor-diesel', 'bus-engine', 'turbo-diesel', 'long-100', 'sewing-loader', 'barrel-125', 'autoloader', 'wide-tracks', 'racing-tracks', 'army-tracks', 'aerial-jammer', 'oven-jammer', 'farm-harrow', 'mine-roller', 'tow-diesel', 'feed-rack', 'boiler-plate', 'rail-tracks', 'rescue-skin', 'deck-loader', 'ice-tracks', 'relay-drive'];
+    a.run.fitted[0] = { armour:'rescue-skin', barrel:'deck-loader', tracks:'rail-tracks', engine:'tow-diesel', jammer:'aerial-jammer', plough:'mine-roller' };
+    a.openCampScreen('WINTER WORKSHOP'); a.run.bin.length; }`, 300, GXFIT, `shot:${n}-bin`,
+  `eval:document.querySelector('#gx [data-f="s:jammer"]').click()`, 200, GXFIT, `shot:${n}-jammer`,
+  `eval:(() => {
+    const g = document.querySelector('#gx'), keys = [...g.querySelectorAll('.gx-main [data-f]')].map(e => e.dataset.f);
+    const spills = keys.filter(k => {
+      g.querySelector('[data-f="' + k + '"]').click();
+      const main = g.querySelector('.gx-main'), r = main.getBoundingClientRect();
+      return main.scrollWidth > main.clientWidth + 1 || main.scrollHeight > main.clientHeight + 1 ||
+        [...main.querySelectorAll('.gx-plate')].some(e => e.getBoundingClientRect().right > innerWidth || e.getBoundingClientRect().bottom > r.bottom + 1);
+    });
+    return { checked: keys.length, spills };
+  })()`];
+
 const SCENES = {
+  kit: { q: 'autostart=1&region=1&crew=all', vp: { width: 1280, height: 720 }, steps: KIT('kit') },
+  kit2p: { q: 'autostart=1&region=1&crew=all&players=2', vp: { width: 1280, height: 720 }, steps: KIT('kit-2p') },
+  kit1080: { q: 'autostart=1&region=1&crew=all&players=2', vp: { width: 1920, height: 1080 }, steps: KIT('kit-1080') },
+  kittall: { q: 'autostart=1&region=1&crew=all&players=2', vp: { width: 900, height: 1400 }, steps: KIT('kit-tall') },
   newpowers: {
     q: 'autostart=1&stage=1', vp: { width: 1536, height: 896 },
     steps: [WAIT_MODE('play'), 1000, `eval:{ const a = window.__app, w = a.world, p = w.players[0];
@@ -1365,14 +1396,14 @@ const SCENES = {
   // freeing a town in region 1 offers WASP (the card pauses the game), WELCOME ABOARD: toast + her radio line
   recruit: {
     q: 'autostart=1&region=1', vp: { width: 1920, height: 1080 },
-    steps: [6500, AT_FLAG, WAIT_RECRUIT, 1000, 'shot:recruit-card', 'key:Digit1', 700, 'shot:recruit-joined', 2600, 'shot:recruit-radio', CREWINFO],
+    steps: [6500, AT_FLAG, RECRUIT_FLAG, WAIT_RECRUIT, 1000, 'shot:recruit-card', 'key:Digit1', 700, 'shot:recruit-joined', 2600, 'shot:recruit-radio', CREWINFO],
   },
-  recruit720: { q: 'autostart=1&region=1', vp: { width: 1280, height: 720 }, steps: [6500, AT_FLAG, WAIT_RECRUIT, 1000, 'shot:recruit-720'] },
-  recruittall: { q: 'autostart=1&region=1', vp: { width: 900, height: 1400 }, steps: [6500, AT_FLAG, WAIT_RECRUIT, 1000, 'shot:recruit-portrait'] },
+  recruit720: { q: 'autostart=1&region=1', vp: { width: 1280, height: 720 }, steps: [WAIT_MODE('play'), 1000, AT_FLAG, RECRUIT_FLAG, WAIT_RECRUIT, 1000, 'shot:recruit-720'] },
+  recruittall: { q: 'autostart=1&region=1', vp: { width: 900, height: 1400 }, steps: [6500, AT_FLAG, RECRUIT_FLAG, WAIT_RECRUIT, 1000, 'shot:recruit-portrait'] },
   // NOT NOW: she waits; Enter at the flag's workshop: she asks again, then the camp opens with the drone craftable
   recruitwait: {
     q: 'autostart=1&region=1', vp: { width: 1920, height: 1080 },
-    steps: [6500, AT_FLAG, WAIT_RECRUIT, 1000, 'key:Digit2', 800, CREWINFO, 'key:Enter', WAIT_RECRUIT, 1000, 'shot:recruit-again', 'key:Digit1', 800, 'shot:recruit-camp', CREWINFO],
+    steps: [6500, AT_FLAG, RECRUIT_FLAG, WAIT_RECRUIT, 1000, 'key:Digit2', 800, CREWINFO, 'key:Enter', WAIT_RECRUIT, 1000, 'shot:recruit-again', 'key:Digit1', 800, 'shot:recruit-camp', CREWINFO],
   },
   // ---------- Phase 5 map events (src/game/events.ts): marker, cards, an escort and a supply drop ----------
   evmarker: { q: 'autostart=1&region=1&crew=all', vp: { width: 1920, height: 1080 }, steps: [6500, WAIT_MODE('play'), EV_AT('tip', 72), 1500, 'shot:ev-marker', 'key:Tab', 700, 'shot:ev-marker-map', EVINFO] },
@@ -1422,7 +1453,7 @@ const SCENES = {
   // the world stays frozen behind a recruit card, the workshop camp and a map event card (w.frame must not move)
   fixfreeze: {
     q: 'autostart=1&region=1', vp: { width: 1600, height: 900 },
-    steps: [6500, AT_FLAG, WAIT_RECRUIT, FRAMEINFO, 3000, FRAMEINFO, 'key:Digit1', 800, 'key:Enter', 900, FRAMEINFO, 3000, FRAMEINFO, 'shot:fix-freeze-camp'],
+    steps: [6500, AT_FLAG, RECRUIT_FLAG, WAIT_RECRUIT, FRAMEINFO, 3000, FRAMEINFO, 'key:Digit1', 800, 'key:Enter', 900, FRAMEINFO, 3000, FRAMEINFO, 'shot:fix-freeze-camp'],
   },
   fixfreezeevent: {
     q: 'autostart=1&region=1&stage=5&crew=all', vp: { width: 1600, height: 900 },
@@ -1545,6 +1576,12 @@ const SCENES = {
   enemylook: {
     q: 'autostart=1&region=1&stage=4', vp: { width: 1600, height: 900 },
     steps: [WAIT_MODE('play'), 2000, TP(TOWNN(0)), ENEMY_RING, ...['night', 'rain', 'day', 'dusk', 'snow'].flatMap((e) => [ENV(e), 2500, `shot:enemy-look-${e}`])],
+  },
+  hullnight: {
+    q: 'autostart=1&region=1&stage=4', vp: { width: 1600, height: 900 },
+    steps: [WAIT_MODE('play'), 1600, TP(TOWNN(0)), ENEMY_RING, ENV('night'),
+      "eval:{ const w = window.__app.world; for (const e of w.enemies.filter(e => e.alive && e.etype % 2 === 0)) w.ai.hulls.set(e, { t:e, until:1e9 }); w.ai.hulls.size }",
+      1300, 'shot:hull-night'],
   },
   // the same on Farmland's dark earth by day (GRINDER's escorts in the review)
   enemylookfarm: {

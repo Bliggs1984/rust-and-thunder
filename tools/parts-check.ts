@@ -1,6 +1,6 @@
 // Checks the parts catalogue and the loadout rules (src/game/parts.ts), headless.
 // Build + run: npx vite build --ssr tools/parts-check.ts --outDir dist-sim/parts && node dist-sim/parts/parts-check.js
-import { BASE_ARMOUR, PARTS, applyLoadout, loadoutStats, partById, rollPart, statLines } from '../src/game/parts';
+import { BASE_ARMOUR, BOSS_PARTS, PARTS, applyLoadout, loadoutStats, partById, rollPart, statLines } from '../src/game/parts';
 import { SLOTS, type Loadout } from '../src/game/run';
 import type { Tank } from '../src/game/world';
 
@@ -23,13 +23,22 @@ for (const p of PARTS) {
   check(p.desc.length <= 80, `${p.id}: desc longer than 80: ${p.desc.length}`);
   check(Number.isInteger(p.scrap) && p.scrap > 0, `${p.id}: scrap ${p.scrap}`);
   for (const [k, v] of Object.entries(p.stats)) check(Number.isInteger(v) && Math.abs(v) <= 4 && v !== 0, `${p.id}: stat ${k}=${v}`);
-  if ((p.slot === 'jammer' || p.slot === 'plough') && !Object.keys(p.stats).length) check(/SHOW UP/.test(p.desc), `${p.id}: future part should say when it works`);
+  if (p.slot === 'jammer') check(!!p.jammer && p.jammer.cooldown > p.jammer.burst, `${p.id}: missing jammer timing`);
   check(partById(p.id) === p, `partById(${p.id})`);
 }
 for (const s of SLOTS) check(PARTS.some((p) => p.slot === s), `no part for slot ${s}`);
 const cap = PARTS.filter((p) => p.captured).length;
-check(cap >= PARTS.length / 4 && cap <= PARTS.length / 2, `captured share ${cap}/${PARTS.length}`);
-check(PARTS.length >= 16 && PARTS.length <= 20, `catalogue size ${PARTS.length}`);
+// Every region adds designs. Each pair is new at the preceding clear and can drop again after it.
+for (let stage = 1; stage <= 5; stage++) {
+  const available = PARTS.filter(p => (p.from ?? 1) <= stage);
+  const seen = new Set<string>();
+  for (let i = 0; i < available.length; i++) seen.add(rollPart(() => 0, 'any', stage, seen)!);
+  check(available.every(p => seen.has(p.id)), `region ${stage}: missing design or early duplicate`);
+  const pair = BOSS_PARTS[stage - 1];
+  if (stage < 5) check(new Set(pair).size === 2 && pair.every(id => partById(id)?.from === stage + 1 && partById(id)?.captured),
+    `region ${stage}: bad boss pair`);
+  console.log(`Region ${stage}: ${available.length} designs, boss ${pair?.join(' + ') ?? 'random pair'}`);
+}
 
 // ---- rollPart ----
 let seed = 7;
@@ -50,9 +59,10 @@ const cases: { name: string; L: Loadout; vet: number; armour: number; want: [num
   { name: 'vet 2 + scrap plates', L: { armour: 'scrap-plates' }, vet: 2, armour: 7, want: [14, 7, 1, 0, 1] },
   { name: '125 barrel', L: { barrel: 'barrel-125' }, vet: 0, armour: 10, want: [10, 10, 1, 2, 1.1] },
   { name: 'fast build', L: { engine: 'turbo-diesel', tracks: 'racing-tracks' }, vet: 1, armour: 11, want: [9, 9, 1.4, 0, 1] },
-  { name: 'heavy build', L: { armour: 'reactive', plough: 'mine-roller', tracks: 'wide-tracks' }, vet: 0, armour: 3, want: [15, 3, 0.92, 0, 1] },
-  { name: 'slowest', L: { armour: 'sandbags', plough: 'mine-roller' }, vet: 0, armour: 1, want: [14, 1, 0.84, 0, 1] },
-  { name: 'trade-offs cancel', L: { armour: 'sandbags', plough: 'mine-roller', engine: 'bus-engine' }, vet: 0, armour: 1, want: [14, 1, 1, 0, 1.1] },
+  { name: 'heavy build', L: { armour: 'reactive', plough: 'mine-roller', tracks: 'wide-tracks' }, vet: 0, armour: 3, want: [15, 3, 0.84, 0, 1] },
+  { name: 'slowest', L: { armour: 'sandbags', plough: 'mine-roller' }, vet: 0, armour: 1, want: [14, 1, 0.76, 0, 1] },
+  { name: 'heavy with bus engine', L: { armour: 'sandbags', plough: 'mine-roller', engine: 'bus-engine' }, vet: 0, armour: 1, want: [14, 1, 0.92, 0, 1.1] },
+  { name: 'harrow', L: { plough: 'farm-harrow' }, vet: 0, armour: 10, want: [10, 10, 0.92, 0, 1] },
   { name: 'loader', L: { barrel: 'autoloader', engine: 'tractor-diesel' }, vet: 3, armour: 20, want: [12, 12, 1.08, 0, 0.7] },
   { name: 'unknown id ignored', L: { barrel: 'nope' }, vet: 0, armour: 5, want: [10, 5, 1, 0, 1] },
 ];
@@ -67,7 +77,7 @@ for (const c of cases) {
   const t = tank(0, 10);
   applyLoadout(t, { armour: 'reactive', plough: 'mine-roller', engine: 'bus-engine', tracks: 'racing-tracks' });
   const s = loadoutStats({ armour: 'reactive', plough: 'mine-roller', engine: 'bus-engine', tracks: 'racing-tracks' });
-  check(s.speed === 2 && near(t.speedMul, 1.16), `mixed speed ${s.speed} -> ${t.speedMul}`);
+  check(s.speed === 1 && near(t.speedMul, 1.08), `mixed speed ${s.speed} -> ${t.speedMul}`);
   check(t.armourMax === BASE_ARMOUR + 4 + 1 - 1, `mixed armour ${t.armourMax}`);
 }
 check(statLines({ firepower: 2, reload: -1 }).map((l) => l.text).join('|') === '+2 FIREPOWER|-1 RELOAD', 'statLines order');

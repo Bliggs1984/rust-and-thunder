@@ -54,7 +54,7 @@ uniform vec2 uHistOff; uniform vec4 uHistRect;
 bool histAt(ivec2 ip, out ivec2 hp){
   hp = ip + ivec2(uHistOff);
   if (hp.x < 0 || hp.y < 0 || hp.x >= int(uNative.x) || hp.y >= int(uNative.y)) return false;
-  if (uHistOff.x == 0.0 && uHistOff.y == 0.0) return true;
+  if (uHistOff.x == 0.0 && uHistOff.y == 0.0) return uHistRect.z > 0.0;
   vec2 q = vec2(hp) + 0.5;
   return q.x > uHistRect.x && q.y > uHistRect.y && q.x < uHistRect.x + uHistRect.z && q.y < uHistRect.y + uHistRect.w;
 }
@@ -275,6 +275,7 @@ void main(){
         kv = (kr & 16) != 0;
       }
     }
+    rough = 0.8;
     if (kind != 0) {
       // colours are for daylight; each weather's ground tint carries over
       vec3 tone = uGround / vec3(0.34, 0.31, 0.26);
@@ -346,7 +347,7 @@ void main(){
           if (rr >= 1.0 && rr < 4.0) {
             if (rr >= 2.0 && rr < 3.0 || hash12(px * 1.1 + 2.0) > 0.45) { base = mix(vec3(0.2, 0.36, 0.11) * (0.85 + 0.3 * g1) * tone, straw, dead); h = 0.12; }
             if (la >= 1.0 && la < 3.0 && rr < 3.0 && keep > 0.5) {
-              base = mix((la < 2.0 && rr >= 2.0 ? vec3(0.4, 0.24, 0.07) : vec3(0.96, 0.76, 0.12)) * tone, straw * 0.8, dead);
+              base = mix((la < 2.0 && rr >= 2.0 ? vec3(0.4, 0.24, 0.07) : vec3(0.78, 0.52, 0.08)) * tone, straw * 0.8, dead);
               h = 0.17;
             }
           } else if (rr >= 4.5) { base *= 0.78; h = 0.065; }
@@ -402,7 +403,6 @@ void main(){
     vec4 dc = dp.x < 0 || dp.y < 0 || dp.x >= int(uTerrain.x) || dp.y >= int(uTerrain.y) ? vec4(0.0) : texelFetch(uDecal, dp, 0);
     alb = mix(base, dc.rgb, dc.a);
     spec = 0.06 * (1.0 - dc.a);
-    rough = 0.8;
     if (uSnow > 0.0) {
       float sn = smoothstep(0.42, 0.6, vnoise(px * 0.07 + 3.0) * 0.7 + vnoise(px * 0.4) * 0.3) * uSnow * (1.0 - dc.a * 0.8) * kSnow;
       alb = mix(alb, vec3(0.6, 0.64, 0.72) * (0.85 + 0.15 * hash12(px)), sn);
@@ -415,7 +415,7 @@ void main(){
       alb *= 1.0 - 0.35 * uWet;
       alb = mix(alb, alb * 0.45, pud);
       spec = mix(spec + 0.3 * uWet, 1.0, pud);
-      refl = mix(0.08 * uWet, 0.7, pud);
+      refl = mix(0.08 * uWet, 0.4, pud);
       rough = mix(0.45, 0.04, pud);
       h = mix(h, 0.07 + ripple(px) * 0.025, pud);
     }
@@ -442,8 +442,9 @@ void main(){
     // ripple rings as crisp pixel bands: light crests, dark troughs, plus slope shading
     if (wv > 0.22) alb = mix(alb, vec3(0.62, 0.76, 1.0), 0.6);
     else if (wv < -0.22) alb *= 0.62;
-    float wgx = texelFetch(uWave, sx + ivec2(1, 0), 0).r - texelFetch(uWave, sx - ivec2(1, 0), 0).r;
-    float wgy = texelFetch(uWave, sx + ivec2(0, 1), 0).r - texelFetch(uWave, sx - ivec2(0, 1), 0).r;
+    ivec2 hi = textureSize(uWave, 0) - 1;
+    float wgx = texelFetch(uWave, min(sx + ivec2(1, 0), hi), 0).r - texelFetch(uWave, max(sx - ivec2(1, 0), ivec2(0)), 0).r;
+    float wgy = texelFetch(uWave, min(sx + ivec2(0, 1), hi), 0).r - texelFetch(uWave, max(sx - ivec2(0, 1), ivec2(0)), 0).r;
     alb *= 1.0 + clamp(-(wgx + wgy) * 1.2, -0.3, 0.4);
     spec = 1.0;
     refl = mix(0.45, 0.65, depth);
@@ -720,7 +721,7 @@ void main(){
       alb *= 1.0 - 0.32 * uWet;
       alb = mix(alb, alb * 0.45, pud);
       spec = mix(spec + 0.28 * uWet, 1.0, pud);
-      refl = mix(0.06 * uWet, 0.7, pud);
+      refl = mix(0.06 * uWet, 0.4, pud);
       rough = mix(0.5, 0.04, pud);
       h = mix(h, 0.04 + ripple(px) * 0.02, pud);
     }
@@ -793,8 +794,9 @@ void main(){
   }
   if (uWet > 0.0 && mat != 0 && mat != 3 && mat != 4 && mat != 9 && mat != 10) {
     alb *= 1.0 - 0.18 * uWet;
-    spec = min(1.0, spec + 0.25 * uWet);
-    rough *= 1.0 - 0.4 * uWet;
+    // Painted sprites stay legible under beams. Water and polished steel retain sharp glints.
+    spec = min(1.0, spec + (mat == 1 ? 0.08 : 0.25) * uWet);
+    rough = mat == 1 ? max(0.55, rough * (1.0 - 0.18 * uWet)) : rough * (1.0 - 0.4 * uWet);
     refl = max(refl, 0.04 * uWet);
   }
   oAlb = vec4(alb, spec);
@@ -881,6 +883,7 @@ void main(){
 // through fog (shafts get cut by walls because the air sample is shadow-tested too).
 export const LIGHT_FS = `${HEAD}${COMMON}${GBUF_READ}
 uniform float uK; uniform float uFog; uniform float uPixel; uniform vec2 uScroll;
+uniform int uShadowSteps;
 flat in vec4 vL0; flat in vec4 vL1; flat in vec4 vL2;
 layout(location=0) out vec4 o;
 layout(location=1) out vec4 oS; // light reaching the air here, for lighting smoke
@@ -921,18 +924,18 @@ void main(){
   float air = 1.0;
   float leaf = 0.0;
   // shadow rays stop at the lamp's rim (2.5 px out): the lamp's own housing (a tank's hull, the muzzle brake over a
-  // headlight) must not shadow it. Same 20 samples at every distance, so no rings where the step count changes.
+  // headlight) must not shadow it. Same sample count at every distance, so no rings where the step count changes.
   float span = dist - 2.5;
   if (vL1.w > 0.5 && span > 0.0) {
     float hAir = max(h, 3.0) + 2.5;
-    const float steps = 20.0;
+    float steps = float(uShadowSteps);
     float tEnd = span / dist;
     // the light is ~5 px wide: rays to its two edges give shadows in the air a soft penumbra
     vec2 side = vec2(-d.y, d.x) / max(dist, 0.001) * 2.5;
     float airC = 1.0;
     float airL = 1.0;
     float airR = 1.0;
-    for (int i = 1; i <= 20; i++) {
+    for (int i = 1; i <= uShadowSteps; i++) {
       float fi = float(i);
       float t = fi / steps * tEnd;
       vec2 q = mix(sp, vL0.xy, t);
@@ -960,6 +963,7 @@ void main(){
   }
   if (uPixel > 0.5) pen = floor(pen * 3.0 + 0.5) / 3.0;
   float spc = ggx(N, Ln, X.a) * ndl * A.a * 0.5;
+  if (mat == 1) spc = min(spc, isSpot ? 0.18 : 0.32);
   vec3 lc = vL1.rgb * mix(vec3(1.0), LEAF, leaf * 0.7);
   vec3 c = lc * att * pen * (alb * ndl + spc * (isMetal(mat) ? alb + 0.15 : vec3(1.0)));
   if (mat == 6) c += vL1.rgb * att * alb * vec3(0.7, 1.0, 0.4) * 0.22;
@@ -1001,26 +1005,6 @@ void main(){
     if (t.a < 0.5) discard;
     o = vec4(lin(t.rgb * vColor.rgb), vColor.a);
   }
-}`;
-
-// HDR (k-res) -> native radiance, plus last frame's GI for a cheap second bounce.
-export const RADIANCE_FS = `${HEAD}${COMMON}
-uniform sampler2D uHDR; uniform sampler2D uGA; uniform sampler2D uGX; uniform sampler2D uHist;
-uniform float uK; uniform float uBounce;
-out vec4 o;
-void main(){
-  ivec2 ip = ivec2(gl_FragCoord.xy);
-  vec2 c = (vec2(ip) + 0.5) / uNative;
-  vec2 tx = 1.0 / (uNative * uK);
-  float q = uK * 0.25;
-  vec3 s = texture(uHDR, c + tx * vec2(-q, -q)).rgb + texture(uHDR, c + tx * vec2(q, -q)).rgb
-         + texture(uHDR, c + tx * vec2(-q, q)).rgb + texture(uHDR, c + tx * vec2(q, q)).rgb;
-  s *= 0.25;
-  vec4 X = texelFetch(uGX, ip, 0);
-  if (int(X.g * 255.0 + 0.5) == 5) { o = vec4(0.0); return; }
-  vec3 alb = pow(texelFetch(uGA, ip, 0).rgb, vec3(2.2));
-  s += alb * texelFetch(uHist, ip, 0).rgb * uBounce;
-  o = vec4(min(s, vec3(16.0)), 1.0);
 }`;
 
 // Ray-traced ambient occlusion over the height field: 8 jittered rays per pixel, accumulated over
@@ -1068,11 +1052,11 @@ void main(){
   ivec2 ip = ivec2(gl_FragCoord.xy);
   vec2 sp = vec2(ip) + 0.5;
   vec4 X = texelFetch(uGX, ip, 0);
-  ivec2 hp;
-  bool hok = histAt(ip, hp);
-  vec4 hist = texelFetch(uHist, hp, 0);
   float rf = X.b;
   if (rf < 0.01 || matAt(X) == 5) { o = vec4(0.0); return; }
+  ivec2 hp;
+  bool hok = histAt(ip, hp);
+  vec4 hist = hok ? texelFetch(uHist, hp, 0) : vec4(0.0);
   float h = X.r * HPX;
   vec3 N = nrm(ip);
   float j = hash12(sp + fract(uFrame * 0.7548777) * 71.0) - 0.5;
@@ -1086,7 +1070,7 @@ void main(){
     if (q.y < uField.y) break;
     float hq = H(q);
     if (hq > h + t * 0.45) {
-      vec2 m = min(q + dir * min(t, hq * 1.2), uLimit - 0.5);
+      vec2 m = clamp(q + dir * min(t, hq * 1.2), uField.xy + 0.5, uField.xy + uField.zw - 0.5);
       col = texture(uRad, m / uNative).rgb / (1.0 + t * 0.015);
       break;
     }
@@ -1225,16 +1209,19 @@ void main(){
   vec2 sp0 = uv * uNative;
   vec2 fmin = uField.xy;
   vec2 fmax = uField.xy + uField.zw;
+  vec3 backdrop = uBackdrop * (1.0 - smoothstep(0.0, 260.0, length(sp0 - (fmin + fmax) * 0.5)) * 0.5);
   vec3 c;
   if (sp0.x < fmin.x || sp0.y < fmin.y || sp0.x > fmax.x || sp0.y > fmax.y) {
-    // backdrop: dark, with the arena's light spilling outward (ambilight)
-    vec2 cp = clamp(sp0, fmin, fmax);
-    float d = length(sp0 - cp);
-    vec3 glow = texture(uGlow, cp / uNative).rgb;
-    c = uBackdrop * (1.0 - smoothstep(0.0, 260.0, length(sp0 - (fmin + fmax) * 0.5)) * 0.5);
-    c += min(glow, vec3(1.5)) * 0.28 * exp(-d * 0.045) + texture(uBloom, clamp(sp0 / uNative, 0.0, 1.0)).rgb * uBloomStr * 0.35;
-    c = aces(c * uExposure);
-    c = grade(c);
+    // Feathered title edges meet the same graded backdrop on both sides.
+    c = backdrop;
+    if (uFeather <= 0.0) {
+      vec2 cp = clamp(sp0, fmin, fmax);
+      float d = length(sp0 - cp);
+      vec3 glow = texture(uGlow, cp / uNative).rgb;
+      vec3 bloom = texture(uBloom, clamp(sp0 / uNative, 0.0, 1.0)).rgb;
+      c += (min(glow, vec3(1.5)) * 0.28 + bloom * uBloomStr * 0.35) * exp(-d * 0.045);
+    }
+    c = grade(aces(c * uExposure));
   } else {
     // the lit image is one px larger than the field on the right/bottom while uSub is nonzero
     vec2 sp = sp0 + uShake + uSub;
@@ -1253,7 +1240,7 @@ void main(){
     if (uPixel > 0.5) sp = floor(sp) + 0.5;
     // samples stay inside the lit image (clamp-to-edge as if the HDR ended there, not in the guard)
     vec2 dir = sp / uNative - 0.5;
-    vec2 off = dir * uAberr * 0.006 * (0.4 + length(dir)) * uNative;
+    vec2 off = dir * uAberr * 1.5 * (0.4 + length(dir));
     c.r = texture(uHDR, min(sp + off, uLitMax) / uBuf).r;
     c.g = texture(uHDR, min(sp, uLitMax) / uBuf).g;
     c.b = texture(uHDR, min(sp - off, uLitMax) / uBuf).b;
@@ -1275,7 +1262,7 @@ void main(){
     if (uFeather > 0.0) {
       vec2 e = min(sp0 - fmin, fmax - sp0);
       float k = smoothstep(0.0, uFeather, min(e.x, e.y));
-      c = mix(aces(uBackdrop * uExposure), c, k);
+      c = mix(grade(aces(backdrop * uExposure)), c, k);
     }
   }
   if (uCRT > 0.5) {

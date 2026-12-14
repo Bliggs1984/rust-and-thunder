@@ -364,7 +364,7 @@ export class TrainBoss extends BossBase {
       this.smoke();
     }
     this.barrage.update((s) => {
-      w.snd('trick-rocket', s.fx, 0.9);
+      w.snd('trick-rocket', s.fx, 0.9, s.fy);
       w.flashes.push({ x: s.fx, y: s.fy, t: 0, max: 8, r: 40, col: [1, 0.6, 0.3], z: 10 });
       this.stats.rocketsFired++;
     });
@@ -400,7 +400,7 @@ export class TrainBoss extends BossBase {
     this.say('HQ', `SCOUTS FOUND THEIR ARMOURED TRAIN. CALLSIGN ${this.name}, IN THE JUNCTION YARD NEAR ${this.lairNear}. TAKE OUT BOTH GUN CARS AND ITS ENGINE IS OPEN.`);
     this.say(WHO, `${this.name}: BOILERS HOT. LET THEM COME TO THE LINE.`);
     w.note('BOSS LOCATED', 'warn');
-    w.snd('column', mid.cx, 1);
+    w.snd('column', mid.cx, 1, mid.cy);
     this.horn();
     this.logEv(`revealed at H ${Math.round(this.H)} of ${Math.round(this.poly.len)} near ${this.lairNear}, escort ${n}`);
   }
@@ -432,7 +432,7 @@ export class TrainBoss extends BossBase {
     this.beamT = 50;
     this.stats.horns++;
     const lead = this.dirS > 0 ? this.engine : this.units[this.units.length - 1];
-    w.snd('boss-horn', lead.cx, 1);
+    w.snd('boss-horn', lead.cx, 1, lead.cy);
   }
 
   private drive(): void {
@@ -515,7 +515,7 @@ export class TrainBoss extends BossBase {
         t.y = ny;
         this.stats.pushes++;
         w.sparks(t.cx, t.cy, 6, [1, 0.8, 0.45]);
-        w.snd('armor', t.cx, 0.8);
+        w.snd('armor', t.cx, 0.8, t.cy);
         w.shake = Math.max(w.shake, 1.5);
         if (hurt && t.isPlayer && w.frame - (this.pushT.get(t) ?? -INF) > TRAIN.pushGap) {
           this.pushT.set(t, w.frame);
@@ -568,7 +568,7 @@ export class TrainBoss extends BossBase {
       if (u.reload > 0) u.reload--;
       if (u.glow >= 0) {
         u.glow++;
-        if (u.glow % 15 === 1) w.snd('boss-charge', u.cx, 0.9);
+        if (u.glow % 15 === 1) w.snd('boss-charge', u.cx, 0.9, u.cy, Math.floor(u.glow / 15));
         if (u.glow >= tellT(w, TRAIN.gunGlow)) {
           u.glow = -1;
           this.fireGun(u);
@@ -613,8 +613,8 @@ export class TrainBoss extends BossBase {
         life: 0, max: 40 + Math.floor(rand() * 20), col: [0.5, 0.5, 0.52], kind: 2, r: 3 + rand() * 2,
       });
     }
-    w.snd('boss-cannon', u.cx, 1);
-    w.snd('explode', u.cx, 0.5);
+    w.snd('boss-cannon', u.cx, 1, u.cy);
+    w.snd('explode', u.cx, 0.5, u.cy);
   }
 
   // ---------- AA car ----------
@@ -629,7 +629,7 @@ export class TrainBoss extends BossBase {
       this.aaJudged.add(f);
       // the AA burst at the drone, hit or miss
       for (let k = 0; k < 3; k++) w.flashes.push({ x: u.cx, y: u.cy, t: -k * 4, max: 4, r: 22, col: [1, 0.8, 0.4], z: 9 });
-      w.snd('eshoot', u.cx, 0.35);
+      w.snd('eshoot', u.cx, 0.35, u.cy);
       if (rand() >= TRAIN.aaChance * (1 - w.ease)) continue;
       w.abil!.fpvs.splice(w.abil!.fpvs.indexOf(f), 1);
       this.stats.aaKills++;
@@ -651,7 +651,7 @@ export class TrainBoss extends BossBase {
       b.range = TRAIN.mgRange + 12;
       w.bullets.push(b);
       w.flashes.push({ x: u.cx + ux * 8, y: u.cy + uy * 8, t: 0, max: 4, r: 22, col: [1, 0.8, 0.4], z: 9 });
-      w.snd('eshoot', u.cx, 0.3);
+      w.snd('eshoot', u.cx, 0.3, u.cy);
       this.stats.mgShots++;
       s.n--;
       s.t = s.n ? TRAIN.mgGap : gapT(w, TRAIN.mgPause);
@@ -692,7 +692,7 @@ export class TrainBoss extends BossBase {
     pts.forEach(([x, y], i) => this.barrage.add(x, y, u.cx, u.cy, w.frame + i * TRAIN.rocketStagger, warn, TRAIN.rocketFlight, 1, TRAIN.rocketR, TRAIN.rocketDmg));
     this.rocketReload = gapT(w, TRAIN.rocketReload);
     this.stats.salvos++;
-    w.snd('boss-charge', u.cx, 0.6);
+    w.snd('boss-charge', u.cx, 0.6, u.cy);
     if (Math.hypot(t.cx - u.cx, t.cy - u.cy) < 260) w.note('ROCKETS INCOMING!', 'warn');
     if (w.frame - this.lastRocketTell > TRAIN.tellGap) {
       this.lastRocketTell = w.frame;
@@ -847,12 +847,12 @@ export class TrainBoss extends BossBase {
       const [x, y] = spot();
       w.explode(x, y, false);
       w.sparks(x, y, 8, [1, 0.75, 0.35]);
-      w.snd('explode', x, 0.7);
+      w.snd('explode', x, 0.7, y);
       w.shake = Math.max(w.shake, 2.5);
     }
     if (t === 40 || t === 80 || t === 120) {
       w.explode(...spot(), true);
-      w.snd('bigexplode', u.cx, 0.8);
+      w.snd('bigexplode', u.cx, 0.8, u.cy);
     }
     if (t % 3 === 0) this.smokePuff(...spot(), true);
     if (t >= TRAIN.dieFrames) this.finale();
@@ -871,8 +871,8 @@ export class TrainBoss extends BossBase {
     w.shocks.push({ x: e.cx, y: e.cy, t: 0, max: 60, size: 3.2 });
     w.shocks.push({ x: e.cx, y: e.cy, t: 0, max: 36, size: 1.6 });
     w.shake = 10;
-    w.snd('bigexplode', e.cx, 1);
-    w.snd('explode', e.cx, 1);
+    w.snd('bigexplode', e.cx, 1, e.cy);
+    w.snd('explode', e.cx, 1, e.cy);
     for (let i = 0; i < 30; i++) {
       const b = rand() * Math.PI * 2;
       const s = 0.6 + rand() * 2.2;

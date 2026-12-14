@@ -9,8 +9,8 @@
 //   flown 10+ px and passes within 6 px of the drone (its sprite down to its shadow) brings it down (your gun
 //   can't hit one straight overhead; a partner can). Spotter drones (white strobe) circle at ~72 px for 2.5 s, then radio the grid: the
 //   AI director learns where the player is (ai.spotted: nearby groups become aware, a column comes) and an
-//   artillery barrage follows. Shoot the spotter first and nothing follows. A fitted jammer (aerial 64 px, oven
-//   76 px; any player's jammer covers the partner too) makes a drone in range lose its link: it drifts away
+//   artillery barrage follows. Shoot the spotter first and nothing follows. An active jammer burst from either
+//   player makes a drone in range lose its link: it drifts away
 //   throwing sparks for 1.3 s, then falls and crashes harmlessly.
 // - Hidden AT teams: two-man rocket teams in tree cover and ruins near roads and towns. Not drawn until they fire
 //   (or recon reveals them, or a tank comes within 20 px). An ambush: the rocket leaves 2 frames after a tank
@@ -38,6 +38,7 @@
 // convoy escorts to owns(); ai.ts spotted() takes spotter reports; save.ts fitTank sets Tank.fitted.
 import type { Renderer } from '../gl/renderer';
 import * as Abil from './abilities';
+import { jammerSpec } from './parts';
 import { BRICK, DOWN, DX, DY, EMPTY, ENEMY, LEFT, MAT_METAL, MAT_STD, RIGHT, ROAD, STEEL, TREES, UP, WATER } from './constants';
 import { OvPen, ring } from './bosses/marks';
 import { mulberry32 } from './stages';
@@ -71,7 +72,6 @@ export const TR = {
   /** sprite drawn this far above its ground point (the shadow) */
   droneLift: 9,
   droneLife: 45 * S,
-  jamR: { 'aerial-jammer': 64, 'oven-jammer': 76 } as Record<string, number>,
   jamDrift: 80,
   spotR: 72,
   spotWatch: 150,
@@ -180,6 +180,8 @@ const ART_CALLS = ['BASALT', 'QUARRY', 'BELLOWS', 'KILN'];
 const CONVOY_CALLS = ['PACKMULE', 'OXCART', 'BARROW', 'HANDCART'];
 
 export class Tricks {
+  /** Recharge belongs to the player, so refitting or respawning can't reset it. */
+  jamReady = [0, 0];
   /** campaign maps with towns only (the AI director runs them) */
   readonly on: boolean;
   /** false = no automatic launches (tests and screenshot scenes stage them by hand) */
@@ -725,9 +727,20 @@ export class Tricks {
     return dist;
   }
 
-  private jammerRange(p: Tank): number {
-    const id = p.fitted?.jammer;
-    return id ? TR.jamR[id] ?? 64 : 0;
+  jamWait(i: number): number {
+    return Math.max(0, this.jamReady[i] - this.w.frame);
+  }
+
+  activateJammer(p: Tank): void {
+    const w = this.w;
+    const spec = jammerSpec(p.fitted?.jammer);
+    if (!spec) return w.note('NO JAMMER FITTED', 'warn');
+    if (p.jamUntil > w.frame) return;
+    const wait = this.jamWait(p.player);
+    if (wait) return w.note(`JAMMER READY IN ${Math.ceil(wait / S)}S`, 'warn');
+    p.jamUntil = w.frame + spec.burst * S;
+    this.jamReady[p.player] = p.jamUntil + spec.cooldown * S;
+    w.snd('ui-ok', undefined, 0.65);
   }
 
   private updateDrones(): void {
@@ -741,12 +754,12 @@ export class Tricks {
       if (--d.buzz <= 0 && d.phase !== 'fall') {
         d.buzz = 15;
         const { d: dist } = this.nearestPlayer(d.x, d.y);
-        w.snd('trick-drone', d.x, 0.12 + 0.88 * clamp(1 - dist / 380, 0, 1));
+        w.snd('trick-drone', d.x, 0.12 + 0.88 * clamp(1 - dist / 380, 0, 1), d.y);
       }
       // jammers: any player's jammer in range breaks the link
       if (d.phase === 'in' || d.phase === 'hover' || d.phase === 'out') {
         for (const p of pl) {
-          const r = this.jammerRange(p);
+          const r = p.jamUntil > w.frame && jammerSpec(p.fitted?.jammer)?.radius;
           if (r && Math.hypot(p.cx - d.x, p.cy - d.y) < r) {
             d.phase = 'jam';
             d.t = 0;
@@ -800,7 +813,7 @@ export class Tricks {
           if (dist < 10) d.hold++;
           else d.hold = Math.max(0, d.hold - 2);
           if (dist > 40) { d.phase = 'in'; d.hold = 0; break; }
-          if (d.hold > 0 && d.hold % 20 === 1) w.snd('tick', d.x, 0.5);
+          if (d.hold > 0 && d.hold % 20 === 1) w.snd('tick', d.x, 0.5, d.y);
           if (d.hold >= this.tell(TR.droneHover)) {
             this.bombs.push({ x: d.x, y: d.y, t: 0 });
             this.stats.drops++;
@@ -833,7 +846,7 @@ export class Tricks {
             d.phase = 'dead';
             this.stats.jamCrash++;
             this.blast(d.x, d.y, 0);
-            w.snd('thud', d.x, 0.6);
+            w.snd('thud', d.x, 0.6, d.y);
           }
           break;
         }
@@ -858,7 +871,7 @@ export class Tricks {
         life: 0, max: 200, col: i & 1 ? [0.22, 0.24, 0.26] : [0.36, 0.4, 0.24], kind: 0, r: 1,
       });
     }
-    w.snd('explode', d.x, 0.6);
+    w.snd('explode', d.x, 0.6, d.y);
     w.popups.push({ x: d.x, y: y - 8, text: d.kind === 'spot' ? 'SPOTTER DOWN' : 'DRONE DOWN', t: 0, col: [0.6, 0.9, 1] });
     w.pickups.push({ x: d.x, y: d.y, kind: 'scrap', amount: 5, t: 0 });
     if (pi >= 0) w.addVetXp(pi, 0.15);
@@ -885,7 +898,7 @@ export class Tricks {
     for (const b of this.bombs) {
       if (++b.t < TR.droneFall) continue;
       this.blast(b.x, b.y, 0);
-      w.snd('explode', b.x, 0.8);
+      w.snd('explode', b.x, 0.8, b.y);
       for (const p of this.live()) {
         if (Math.abs(p.cx - b.x) <= TR.droneBombR && Math.abs(p.cy - b.y) <= TR.droneBombR) {
           this.damage(p, TR.droneBomb);
@@ -953,7 +966,7 @@ export class Tricks {
     t.ammo--;
     t.reload = this.tell(TR.teamReload);
     this.stats.rockets++;
-    w.snd('trick-rocket', t.x, 0.9);
+    w.snd('trick-rocket', t.x, 0.9, t.y);
     // back-blast
     for (let i = 0; i < 4; i++) {
       w.parts.push({ x: t.x - (dx / d) * 4, y: t.y - (dy / d) * 4, z: 4, vx: -(dx / d) * (0.4 + rand() * 0.4) + (rand() - 0.5) * 0.3, vy: -(dy / d) * (0.4 + rand() * 0.4) + (rand() - 0.5) * 0.3, vz: 0.05, life: 0, max: 40, col: [0.6, 0.56, 0.5], kind: 2, r: 2.5 });
@@ -976,7 +989,7 @@ export class Tricks {
           this.damage(hitP, TR.teamDmg);
           this.stats.rocketHits++;
           this.blast(r.x, r.y, 0);
-          w.snd('explode', r.x, 0.8);
+          w.snd('explode', r.x, 0.8, r.y);
           this.logEv(`rocket hit P${hitP.player + 1}`);
           r.d = -1;
           break;
@@ -990,7 +1003,7 @@ export class Tricks {
             w.debris(cx * 4 + 2, cy * 4 + 2, Math.abs(r.vx) > Math.abs(r.vy) ? (r.vx > 0 ? RIGHT : LEFT) : r.vy > 0 ? DOWN : UP);
           }
           this.blast(r.x, r.y, 0);
-          w.snd(c === BRICK ? 'brick' : 'steel', r.x, 0.7);
+          w.snd(c === BRICK ? 'brick' : 'steel', r.x, 0.7, r.y);
           r.d = -1;
           break;
         }
@@ -1014,7 +1027,7 @@ export class Tricks {
     w.booms.push({ x: t.x, y: t.y, big: false, t: 0 });
     w.sparks(t.x, t.y, 5, [1, 0.8, 0.5]);
     w.parts.push({ x: t.x, y: t.y, z: 3, vx: 0, vy: -0.1, vz: 0, life: 0, max: 50, col: [0.5, 0.46, 0.4], kind: 2, r: 4 });
-    w.snd('thud', t.x, 0.8);
+    w.snd('thud', t.x, 0.8, t.y);
     w.popups.push({ x: t.x, y: t.y - 10, text: 'AT TEAM OUT', t: 0, col: [1, 0.85, 0.4] });
     w.pickups.push({ x: t.x, y: t.y, kind: 'scrap', amount: TR.teamScrap, t: 0 });
     if (pi >= 0) w.addVetXp(pi, 0.15);
@@ -1059,7 +1072,7 @@ export class Tricks {
     m.alive = false;
     this.stats.minesHit++;
     this.blast(m.x, m.y, 1);
-    w.snd('bigexplode', m.x, 0.9);
+    w.snd('bigexplode', m.x, 0.9, m.y);
     this.damage(t, TR.mineDmg);
     w.popups.push({ x: m.x, y: m.y - 12, text: 'MINE', t: 0, col: [1, 0.4, 0.3] });
     if (!this.mineWarned) {
@@ -1076,7 +1089,7 @@ export class Tricks {
     m.alive = false;
     this.stats.minesCleared++;
     this.blast(m.x, m.y, 0);
-    w.snd('explode', m.x, 0.7);
+    w.snd('explode', m.x, 0.7, m.y);
     w.popups.push({ x: m.x, y: m.y - 10, text: 'MINE CLEARED', t: 0, col: [0.6, 1, 0.6] });
     this.showField(m);
     this.logEv(`mine at ${m.x},${m.y} cleared (${how})`);
@@ -1132,7 +1145,7 @@ export class Tricks {
     const f = w.frame;
     for (const s of b.shells) {
       if (s.done) continue;
-      if (f === s.at - TR.artWhistle) w.snd('trick-whistle', s.x, 1);
+      if (f === s.at - TR.artWhistle) w.snd('trick-whistle', s.x, 1, s.y);
       if (f >= s.at) {
         s.done = true;
         this.impact(s.x, s.y);
@@ -1148,7 +1161,7 @@ export class Tricks {
     const w = this.w;
     this.stats.shells++;
     this.blast(x, y, 2);
-    w.snd('bigexplode', x, 1);
+    w.snd('bigexplode', x, 1, y);
     for (const p of this.live()) {
       if (Math.hypot(p.cx - x, p.cy - y) <= TR.artR) {
         this.damage(p, TR.artDmg);
@@ -1279,7 +1292,7 @@ export class Tricks {
     this.convoy = cv;
     this.stats.convoys++;
     this.radio(`${call}: SUPPLY RUN LEAVING ${from} FOR ${to}. ${nTrucks} TRUCKS.`);
-    this.w.snd('column', pts[0][0] + 8, 0.6);
+    this.w.snd('column', pts[0][0] + 8, 0.6, pts[0][1] + 8);
     this.logEv(`convoy ${call} ${from} -> ${to}, ${nTrucks} trucks, ${cv.len} px`);
     return cv;
   }
@@ -1444,7 +1457,7 @@ export class Tricks {
     const x = v.x + 8;
     const y = v.y + 8;
     this.blast(x, y, 1);
-    w.snd('explode', x, 1);
+    w.snd('explode', x, 1, y);
     this.wrecks.push({ x: v.x, y: v.y, dir: v.dir, t: 0 });
     w.pickups.push({ x: x + 6, y, kind: 'scrap', amount: TR.truckScrap, t: 0 });
     if (rand() < TR.truckPart) w.pickups.push({ x: x - 6, y: y + 4, kind: 'part', amount: 1, t: 0 });

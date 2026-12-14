@@ -1,13 +1,14 @@
 // Headless balance check: runs the game logic without graphics.
 // Build + run: npx vite build --ssr tools/sim.ts --outDir dist-sim && node dist-sim/sim.js [--preview]
 import { regionBot } from '../src/game/bot';
-import { BOOST_FRAMES, BRICK, DOWN, EMPTY, PW, RIGHT, STEEL, UP, WATER } from '../src/game/constants';
+import { BOOST_FRAMES, BRICK, DOWN, EMPTY, ICE, PW, RIGHT, STEEL, UP, WATER } from '../src/game/constants';
 import {
   aboard, allCrew, craftCost, crewDebug, crewTick, crewUnlocks, ensureCrew, joinCrew, deferCrew, nightEyesRange, recruitOffer, repairCost, RECRUIT_ORDER, starterCrew,
   waitingRecruit, type CrewMember,
 } from '../src/game/crew';
 import { makeTestRegion, regionReach, type RegionSpec, type Town } from '../src/game/region';
 import { newRun, type RunState } from '../src/game/run';
+import { PARTS } from '../src/game/parts';
 import { REGION_EASE, SAVE_KEY, bonusLives, easeFor, loadRun, regionName, regionProgress, regionWorld, retreatEase, saveRun, syncRun, validRun } from '../src/game/save';
 import { Bullet, DEPOT_HP, DEPOT_SCRAP, FREE_SCRAP, Tank, World, newPState, type PInput } from '../src/game/world';
 import {
@@ -356,6 +357,32 @@ const same = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b)
   w.updatePickups();
   crewTick(w, run);
   check(p.armour === 8 && mate.armour === 6, 'SPANNER boosts the field patch only, even on a simultaneous kit pickup');
+}
+{
+  const run = newRun(7);
+  run.fitted[0] = { tracks: 'ice-tracks', engine: 'tow-diesel', armour: 'rescue-skin' };
+  const w = regionWorld(run, [newPState(), newPState()], 1, 0, makeTestRegion(1));
+  const p = w.players[0]!;
+  p.spawn = 0;
+  p.armour = 5;
+  w.pickups.push({ kind: 'scrap', x: p.cx + 20, y: p.cy, t: 0, amount: 2 },
+    { kind: 'repair', x: p.cx, y: p.cy, t: 0, amount: 2 });
+  for (let i = 0; i < 6; i++) w.updatePickups();
+  check(p.armour === 8 && w.stats.scrapPicked === 2 && !p.magnet, 'rescue panels and tow diesel work on pickups');
+  for (let y = p.y; y < p.y + 16; y += 4) for (let x = p.x; x < p.x + 24; x += 4) w.map.set(x >> 2, y >> 2, ICE);
+  w.updatePlayer(0, { dir: RIGHT, fire: false });
+  check(w.onIce(p) && !p.slide, 'ice spikes stop skidding');
+  delete p.fitted.tracks;
+  w.updatePlayer(0, { dir: RIGHT, fire: false });
+  check(p.slide > 0, 'stock tracks still slide');
+}
+{
+  const run = newRun(7);
+  run.region = 4;
+  run.bin = PARTS.filter((p) => p.id !== 'army-tracks').map((p) => p.id);
+  const w = regionWorld(run, [newPState(), newPState()], 1);
+  for (let i = 0; i < DEPOT_HP; i++) w.hitDepot(w.depots[0], 0);
+  check(w.found[0] === 'army-tracks', 'a Winter Front depot gives the missing late design before a duplicate');
 }
 /** Save, load back, and check nothing changed (and that the run survives a plain JSON round trip). */
 const roundTrip = (run: RunState, label: string): RunState => {

@@ -276,7 +276,7 @@ export class FlagshipBoss extends BossBase {
     this.say('HQ', `THEIR RIVER FLAGSHIP, CALLSIGN ${this.name}, IS MOORED NEAR ${this.lairNear}. OUR SHELLS FALL SHORT ACROSS THE WATER: HIT IT FROM THE BRIDGES AND BANKS, OR SEND DRONES AND AMBUSH SQUADS.`);
     this.say(WHO, `${this.name}: ALL GUNS MANNED. ANYTHING ON THE BANKS IS A TARGET.`);
     w.note('BOSS LOCATED', 'warn');
-    w.snd('column', this.cx, 1);
+    w.snd('column', this.cx, 1, this.cy);
     this.logEv(`revealed at S ${Math.round(this.S)} of ${Math.round(this.poly.len)} near ${this.lairNear}, escort ${n}`);
   }
 
@@ -286,7 +286,7 @@ export class FlagshipBoss extends BossBase {
     this.mode = 'patrol';
     this.modeT = 0;
     this.say(WHO, `${this.name}: WEIGHING ANCHOR. GUNS, FIND ME THAT TANK.`);
-    this.w.snd('boss-horn', this.cx, 0.6);
+    this.w.snd('boss-horn', this.cx, 0.6, this.cy);
     this.logEv('wakes');
   }
 
@@ -474,8 +474,8 @@ export class FlagshipBoss extends BossBase {
     gun.recoil = 8;
     w.flashes.push({ x: mx, y: my, t: 0, max: 12, r: 70, col: [1, 0.6, 0.3], z: 12, vx: ux, vy: uy });
     for (let i = 0; i < 4; i++) this.smokePuff(mx + ux * 3, my + uy * 3, false, 8);
-    w.snd('boss-cannon', mx, 0.9);
-    w.snd('explode', mx, 0.35);
+    w.snd('boss-cannon', mx, 0.9, my);
+    w.snd('explode', mx, 0.35, my);
     w.shake = Math.max(w.shake, 1.2);
   }
 
@@ -497,7 +497,7 @@ export class FlagshipBoss extends BossBase {
         this.aaJudged.add(f);
         p.ta = angOf(f.x - mx, f.y - my);
         for (let k = 0; k < 3; k++) w.flashes.push({ x: mx, y: my, t: -k * 4, max: 4, r: 22, col: [1, 0.8, 0.4], z: 9 });
-        w.snd('eshoot', mx, 0.35);
+        w.snd('eshoot', mx, 0.35, my);
         if (rand() >= FLAG.aaChance * (1 - w.ease)) continue;
         ab.fpvs.splice(ab.fpvs.indexOf(f), 1);
         this.stats.aaKills++;
@@ -518,7 +518,7 @@ export class FlagshipBoss extends BossBase {
       b.range = FLAG.mgRange + 12;
       w.bullets.push(b);
       w.flashes.push({ x: mx + ux * 6, y: my + uy * 6, t: 0, max: 4, r: 22, col: [1, 0.8, 0.4], z: 9 });
-      w.snd('eshoot', mx, 0.3);
+      w.snd('eshoot', mx, 0.3, my);
       this.stats.mgShots++;
       s.n--;
       s.t = s.n ? FLAG.mgGap : gapT(w, FLAG.mgPause);
@@ -580,7 +580,7 @@ export class FlagshipBoss extends BossBase {
       const sy = b.y - DY[b.dir] * 6;
       this.splashes.push({ x: sx, y: sy, r: 4, a: 2.5 });
       w.sparks(sx, sy, 5, [0.75, 0.85, 0.95]);
-      w.snd('thud', sx, 0.6);
+      w.snd('thud', sx, 0.6, sy);
       this.noPenFx(sx, sy, 'TOO FAR: SHOOT FROM A BRIDGE OR THE BANK', 'TOO FAR');
       return true;
     }
@@ -722,12 +722,12 @@ export class FlagshipBoss extends BossBase {
       const y = ry();
       w.explode(x, y, false);
       w.sparks(x, y, 8, [1, 0.75, 0.35]);
-      w.snd('explode', x, 0.7);
+      w.snd('explode', x, 0.7, y);
       w.shake = Math.max(w.shake, 2.5);
     }
     if (t === 30 || t === 70) {
       w.explode(rx(), ry(), true);
-      w.snd('bigexplode', this.cx, 0.8);
+      w.snd('bigexplode', this.cx, 0.8, this.cy);
     }
     if (t > 50 && t % 3 === 0) this.splashes.push({ x: rx(), y: ry(), r: 3 + rand() * 4, a: 1.5 + rand() });
     if (t % 3 === 0) this.smokePuff(rx(), ry(), true);
@@ -746,8 +746,8 @@ export class FlagshipBoss extends BossBase {
     w.flashes.push({ x, y, t: 0, max: 90, r: 220, col: [1, 0.55, 0.2], z: 30 });
     w.shocks.push({ x, y, t: 0, max: 60, size: 3 });
     w.shake = 9;
-    w.snd('bigexplode', x, 1);
-    w.snd('thunder', x, 0.3);
+    w.snd('bigexplode', x, 1, y);
+    w.snd('thunder', x, 0.3, y);
     this.splashes.push({ x, y, r: 22, a: 6 });
     this.splashes.push({ x: x + 14, y: y - 8, r: 12, a: 4 });
     for (let i = 0; i < 24; i++) {
@@ -899,7 +899,7 @@ export class FlagshipBoss extends BossBase {
         r.waveSplat(px, py, 2.5, 0.35 * f);
       }
       r.velSplat(x, y, 18, DX[d] * 120 * r.dt, DY[d] * 120 * r.dt);
-    } else if (this.w.frame % 30 === 0) {
+    } else if (r.fluidTick % 30 === 0) {
       r.waveSplat(x, y, 6, 0.25);
     }
     // funnel smoke (heavier when the engine room is hurt)

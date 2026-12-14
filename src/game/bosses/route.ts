@@ -168,7 +168,7 @@ export class Barrage {
         this.stats.fired++;
         onLaunch?.(s);
       }
-      if (s.kind === 0 && f === s.at - 54) w.snd('trick-whistle', s.x, 1);
+      if (s.kind === 0 && f === s.at - 54) w.snd('trick-whistle', s.x, 1, s.y);
       if (s.kind === 1 && s.fired && f < s.at && (f - s.launch) % 3 === 0) {
         const [px, py] = this.pos(s, f);
         w.parts.push({ x: px, y: py, z: 10, vx: (rand() - 0.5) * 0.2, vy: (rand() - 0.5) * 0.2, vz: 0, life: 0, max: 30, col: [0.62, 0.6, 0.56], kind: 2, r: 2 });
@@ -193,7 +193,7 @@ export class Barrage {
     const { x, y } = s;
     w.explode(x, y, true);
     w.decals.push({ k: 1, x, y, r: s.r * 0.8, col: [0.03, 0.025, 0.02], a: 0.55 });
-    w.snd('bigexplode', x, 0.9);
+    w.snd('bigexplode', x, 0.9, y);
     for (const p of w.livePlayers()) {
       if (Math.hypot(p.cx - x, p.cy - y) > s.r) continue;
       w.hitPlayer(p, this.proxy, s.dmg);
@@ -409,7 +409,7 @@ export abstract class BossBase implements BossLike, BossExtras {
     w.flashes.push({ x: wx, y: wy, t: 0, max: 10, r: 40 + dmg * 6, col: [1, 0.6, 0.3], z: 12 });
     w.booms.push({ x: wx, y: wy, big: false, t: 0 });
     w.shake = Math.max(w.shake, 1 + dmg * 0.3);
-    w.snd('armor', wx, 1);
+    w.snd('armor', wx, 1, wy);
     w.popups.push({ x: wx, y: wy - 8, text: `-${dmg}`, t: 0, col: [1, 0.6, 0.3] });
   }
 
@@ -418,7 +418,7 @@ export abstract class BossBase implements BossLike, BossExtras {
     const w = this.w;
     w.sparks(wx, wy, 7, [1, 0.95, 0.8]);
     w.flashes.push({ x: wx, y: wy, t: 0, max: 6, r: 26, col: [1, 0.9, 0.7], z: 10 });
-    w.snd('steel', wx, 1);
+    w.snd('steel', wx, 1, wy);
     if (w.frame - this.lastPop > 90) {
       this.lastPop = w.frame;
       w.popups.push({ x: wx, y: wy - 8, text, t: 0, col: [0.75, 0.8, 0.88] });
@@ -435,7 +435,7 @@ export abstract class BossBase implements BossLike, BossExtras {
     w.explode(cx, cy, true);
     w.shocks.push({ x: cx, y: cy, t: 0, max: 26, size: 0.9 });
     w.shake = Math.max(w.shake, 4);
-    w.snd('boss-part', cx, 0.8);
+    w.snd('boss-part', cx, 0.8, cy);
     for (let i = 0; i < 10; i++) {
       const a = rand() * Math.PI * 2;
       const s = 0.5 + rand() * 1.4;
@@ -458,12 +458,8 @@ export abstract class BossBase implements BossLike, BossExtras {
     w.stats.bossScrap += this.scrapReward;
     w.scrap += this.scrapReward;
     w.popups.push({ x, y: y - 30, text: `+${this.scrapReward} SCRAP`, t: 0, col: [1, 0.85, 0.4] });
-    for (let i = 0; i < BOSS.captured; i++) {
-      const id = w.rollFound(true);
-      w.partsFound++;
-      w.popups.push({ x, y: y - 20 + i * 8, text: id ? '+CAPTURED PART' : '+1 PART', t: 0, col: [0.6, 0.9, 1] });
-    }
-    w.snd('part', x, 0.9);
+    w.salvageBoss(x, y, BOSS.captured);
+    w.snd('part', x, 0.9, y);
     w.note(`${this.name} DESTROYED`, 'power');
     if (this.killer >= 0) w.addVetXp(this.killer, 1);
   }

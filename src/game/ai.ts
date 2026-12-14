@@ -1625,7 +1625,7 @@ export class AiDirector {
         // nobody came for it: the crew scuttles it from a distance
         t.alive = false;
         w.explode(t.cx, t.cy, false);
-        w.snd('explode', t.cx, 0.6);
+        w.snd('explode', t.cx, 0.6, t.cy);
         this.hulls.delete(t);
         this.stats.scuttled++;
         this.logEv(`${h.call} hull scuttled`);
@@ -1660,7 +1660,7 @@ export class AiDirector {
     this.hulls.delete(t);
     this.capturedHulls.push({ kind: 'captured', x: Math.round(t.x), y: Math.round(t.y), etype: t.etype, player: p.player, frame: w.frame });
     w.popups.push({ x: t.cx, y: t.cy - 6, text: '+CAPTURED', t: 0, col: [0.55, 1, 0.55] });
-    w.snd('part', t.cx, 1);
+    w.snd('part', t.cx, 1, t.cy);
     w.sparks(t.cx, t.cy, 8, [0.6, 1, 0.6]);
     w.note('TANK CAPTURED', 'power');
     this.say('GOT HER. THE CREW LEFT THEIR LUNCH IN THE TURRET. I AM NOT SHARING.');
@@ -2503,7 +2503,7 @@ export class AiDirector {
 
   /** Distant engines: the 'column' rumble at the column's world x (quiet and far by design). */
   private rumble(x: number, y: number): void {
-    this.w.snd(TELL_SFX, x + 8, 1);
+    this.w.snd(TELL_SFX, x + 8, 1, y + 8);
     this.logEv(`SFX ${TELL_SFX} (column at ${Math.round(x)},${Math.round(y)})`);
   }
 

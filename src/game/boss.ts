@@ -401,7 +401,7 @@ export class Boss implements BossLike {
     this.say('HQ', `SCOUTS FOUND THEIR ACE. CALLSIGN ${this.name}, A HEAVY TANK, DUG IN NEAR ${this.lairNear}. KILL IT AND THE REGION IS FREE.`);
     this.say(WHO, `${this.name}: SO THE FARMERS WANT A FIGHT. COME AND FIND ME.`);
     w.note('BOSS LOCATED', 'warn');
-    w.snd('column', this.cx, 1);
+    w.snd('column', this.cx, 1, this.cy);
     this.logEv(`revealed at ${x},${y} near ${this.lairNear}, escort ${n}`);
   }
 
@@ -409,7 +409,7 @@ export class Boss implements BossLike {
     if (this.state !== 'lair') return;
     this.state = 'hunt';
     this.say(WHO, `${this.name}: CONTACT. ROLLING OUT. STAY CLOSE, BOYS.`);
-    this.w.snd('column', this.cx, 1);
+    this.w.snd('column', this.cx, 1, this.cy);
     this.logEv('wakes');
   }
 
@@ -470,7 +470,7 @@ export class Boss implements BossLike {
     if (this.reload > 0) this.reload--;
     if (this.glow >= 0) {
       this.glow++;
-      if (this.glow % 15 === 1) w.snd('boss-charge', this.cx, 0.9);
+      if (this.glow % 15 === 1) w.snd('boss-charge', this.cx, 0.9, this.cy, Math.floor(this.glow / 15));
       if (this.glow >= this.tell(BOSS.gunGlow)) {
         this.glow = -1;
         this.fireGun();
@@ -513,8 +513,8 @@ export class Boss implements BossLike {
         life: 0, max: 40 + Math.floor(rand() * 20), col: [0.5, 0.5, 0.52], kind: 2, r: 3 + rand() * 2,
       });
     }
-    w.snd('boss-cannon', this.cx, 1);
-    w.snd('explode', this.cx, 0.55);
+    w.snd('boss-cannon', this.cx, 1, this.cy);
+    w.snd('explode', this.cx, 0.55, this.cy);
   }
 
   // ---------- machine-gun sponsons ----------
@@ -543,7 +543,7 @@ export class Boss implements BossLike {
         b.range = BOSS.mgRange + 12;
         w.bullets.push(b);
         w.flashes.push({ x: sx + ux * 8, y: sy + uy * 8, t: 0, max: 4, r: 22, col: [1, 0.8, 0.4], z: 9 });
-        w.snd('eshoot', sx, 0.3);
+        w.snd('eshoot', sx, 0.3, sy);
         this.stats.mgShots++;
         s.n--;
         s.t = s.n ? BOSS.mgGap : this.gap(BOSS.mgPause);
@@ -694,7 +694,7 @@ export class Boss implements BossLike {
     this.stats.crushed += n;
     if (!silent && w.frame - this.brickSnd > 10) {
       this.brickSnd = w.frame;
-      w.snd('brick', this.cx, 0.9);
+      w.snd('brick', this.cx, 0.9, this.cy);
       w.shake = Math.max(w.shake, 1.2);
     }
   }
@@ -886,8 +886,8 @@ export class Boss implements BossLike {
       });
     }
     w.flashes.push({ x: this.cx, y: this.cy, t: 0, max: 8, r: 60, col: [1, 0.9, 0.7], z: 14 });
-    w.snd('trick-rocket', this.cx, 0.5);
-    w.snd('thud', this.cx, 0.7);
+    w.snd('trick-rocket', this.cx, 0.5, this.cy);
+    w.snd('thud', this.cx, 0.7, this.cy);
     w.popups.push({ x: this.cx, y: this.cy - 30, text: 'SMOKE', t: 0, col: [0.85, 0.87, 0.9] });
     if (!this.smokeTold) {
       this.smokeTold = true;
@@ -974,7 +974,7 @@ export class Boss implements BossLike {
     w.flashes.push({ x: wx, y: wy, t: 0, max: 10, r: 40 + dmg * 6, col: [1, 0.6, 0.3], z: 12 });
     w.booms.push({ x: wx, y: wy, big: false, t: 0 });
     w.shake = Math.max(w.shake, 1 + dmg * 0.3);
-    w.snd('armor', wx, 1);
+    w.snd('armor', wx, 1, wy);
     w.popups.push({ x: wx, y: wy - 8, text: `-${dmg}`, t: 0, col: [1, 0.6, 0.3] });
     this.logEv(`${kind} hit ${part.id} -${dmg} (${part.hp}/${part.max})`);
     if (part.hp <= 0) this.partLost(part, pi);
@@ -985,7 +985,7 @@ export class Boss implements BossLike {
     this.stats.noPen++;
     w.sparks(wx, wy, 7, [1, 0.95, 0.8]);
     w.flashes.push({ x: wx, y: wy, t: 0, max: 6, r: 26, col: [1, 0.9, 0.7], z: 10 });
-    w.snd('steel', wx, 1);
+    w.snd('steel', wx, 1, wy);
     if (w.frame - this.lastPop > 90) {
       this.lastPop = w.frame;
       w.popups.push({ x: wx, y: wy - 8, text: 'NO PEN', t: 0, col: [0.75, 0.8, 0.88] });
@@ -1009,7 +1009,7 @@ export class Boss implements BossLike {
     w.explode(cx, cy, p.kind === 'skirt');
     w.shocks.push({ x: cx, y: cy, t: 0, max: 26, size: 0.9 });
     w.shake = Math.max(w.shake, 4);
-    w.snd('boss-part', cx, 0.8);
+    w.snd('boss-part', cx, 0.8, cy);
     for (let i = 0; i < 10; i++) {
       const a = rand() * Math.PI * 2;
       const s = 0.5 + rand() * 1.4;
@@ -1068,12 +1068,12 @@ export class Boss implements BossLike {
       const y = ry();
       w.explode(x, y, false);
       w.sparks(x, y, 8, [1, 0.75, 0.35]);
-      w.snd('explode', x, 0.7);
+      w.snd('explode', x, 0.7, y);
       w.shake = Math.max(w.shake, 2.5);
     }
     if (t === 35 || t === 70 || t === 100) {
       w.explode(rx(), ry(), true);
-      w.snd('bigexplode', this.cx, 0.8);
+      w.snd('bigexplode', this.cx, 0.8, this.cy);
     }
     if (t % 3 === 0) this.smokePuff(rx(), ry(), true);
     if (t >= BOSS.dieFrames) this.finale();
@@ -1092,8 +1092,8 @@ export class Boss implements BossLike {
     w.shocks.push({ x, y, t: 0, max: 60, size: 3.2 });
     w.shocks.push({ x, y, t: 0, max: 36, size: 1.6 });
     w.shake = 10;
-    w.snd('bigexplode', x, 1);
-    w.snd('explode', x, 1);
+    w.snd('bigexplode', x, 1, y);
+    w.snd('explode', x, 1, y);
     const a = rand() * Math.PI * 2;
     this.turretOff = [Math.round(Math.cos(a) * 5), Math.round(Math.sin(a) * 5)];
     for (let i = 0; i < 30; i++) {
@@ -1111,12 +1111,8 @@ export class Boss implements BossLike {
     w.stats.bossScrap += BOSS.scrap;
     w.scrap += BOSS.scrap;
     w.popups.push({ x, y: y - 30, text: `+${BOSS.scrap} SCRAP`, t: 0, col: [1, 0.85, 0.4] });
-    for (let i = 0; i < BOSS.captured; i++) {
-      const id = w.rollFound(true);
-      w.partsFound++;
-      w.popups.push({ x, y: y - 20 + i * 8, text: id ? '+CAPTURED PART' : '+1 PART', t: 0, col: [0.6, 0.9, 1] });
-    }
-    w.snd('part', x, 0.9);
+    w.salvageBoss(x, y, BOSS.captured);
+    w.snd('part', x, 0.9, y);
     w.note(`${this.name} DESTROYED`, 'power');
     if (this.killer >= 0) w.addVetXp(this.killer, 1);
     this.say('HQ', `${this.name} IS SCRAP. THE WHOLE VALLEY HEARD IT. THIS REGION IS OURS.`);

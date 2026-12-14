@@ -18,7 +18,7 @@ On the first stage screen, press Up/Down to choose a starting stage.
 
 **Campaign (in development):** title menu → CAMPAIGN opens a small menu: CONTINUE (only when a run is saved; it
 shows the region and your scrap), NEW CAMPAIGN (asks first if it would replace a save), CREW (1 or 2 tanks) and
-BACK. A run is a chain of big scrolling regions (all farmland for now; the weather goes day, dusk, night, snow).
+BACK. A run takes you through Farmland, Rail Junction, River Delta, Ruined Town and Winter Front.
 Free villages (park at its flag with no enemies inside): once three are free, HQ finds the region's boss (a toast,
 a crosshair on both maps, the boss line on the objectives plate). Destroying the boss clears the region. The
 Region 1 boss is GRINDER, a 48 px heavy tank ace with an escort: a main gun that glows and beeps for a second before
@@ -31,12 +31,26 @@ GRINDER pops smoke after a drone hit and the next drones lose it for 7 s ("LOST 
 the flagship's deck MG shoot some drones down until you destroy them; the helicopter drops flares, so drones only
 get through while it flies low, one per pass ("DECOYED"). A bar
 at the top shows its parts while it is near. It is worth 25-100 scrap and two captured parts. Supply depots are optional:
-six shells destroy the fuel tanks or ammo stack in the middle for 30 scrap and a part. Your tank has armour
-(about 4 hits). Wrecks drop scrap and sometimes a part, a green repair kit or a magnet. Kits restore up to 2 armour
+six shells destroy the fuel tanks or ammo stack in the middle for 30 scrap and a part. Your tank starts with 10 armour.
+Wrecks drop scrap and sometimes a part, a green repair kit or a magnet. Kits normally restore up to 2 armour
 and stay on the ground if you're at full strength. A magnet pulls nearby scrap and parts to your tank for 10 seconds.
 Press 4 to patch armour with a charge or 15 scrap. The slot counts down the 15 seconds before you can patch again. Keys 1-4 are the ability
 buttons (co-op: player 2 uses numpad 1-4), TAB opens the big map. Gamepad: hold LB or RB and press the d-pad for
 abilities, Back/View for the map.
+
+Each of the first four bosses gives you two new parts for the next region. Look for their names on the tally
+and at the front of the workshop bin. Salvage favours missing designs. From Rail Junction onwards, depots
+and ordinary event rewards can also give you captured gear. The pool grows from 11 designs
+in Farmland to 26 in Winter Front. Earlier saves keep their equipment. Try the Tow Diesel for a short salvage
+pull, Rescue Panels for an extra point per repair kit or Ice Spikes for a clean stop on ice.
+
+- **Drone jammer** — Press **5** or the **left trigger** when a drone closes in. Player two uses **6** or
+  **numpad 5**. The Aerial runs for 4 seconds and recharges for 16. The wider Oven runs for 6 and recharges
+  for 24. Each tank has its own timer and can cover a nearby partner.
+- **Mine plough** — The Farm Harrow costs 8% of base speed while fitted. The Mine Roller costs 16%,
+  reaches further and adds one armour.
+- **Ambush** — The number on the button counts charges. The line below shows free squad slots out of three.
+  Both players share the limit. A withdrawing squad frees a slot immediately.
 
 At a freed village's flag with no enemy near, Enter (pad: Start, or A while standing still) opens the workshop
 camp; the game waits while it is open. Clearing a region shows a tally, then the camp, then the next region.

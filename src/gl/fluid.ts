@@ -269,7 +269,8 @@ export class Fluid {
   }
 
   /** One simulation step. gx = gbuffer aux texture (heights + materials) for walls and water. */
-  step(dt: number, gx: WebGLTexture): void {
+  step(gx: WebGLTexture, economy: boolean): void {
+    const dt = 1 / 60;
     const gl = this.gl;
     gl.disable(gl.BLEND);
     const size = (p: Program) => p.use().v2('uSize', this.W, this.H);
@@ -281,7 +282,7 @@ export class Fluid {
     this.run(this.pVort, this.vel[1], [['uVel', this.vel[0].tex[0]], ['uCurl', this.curl.tex[0]], ['uGX', gx]]);
     this.swap(this.vel);
     this.run(this.pDiv, this.div, [['uVel', this.vel[0].tex[0]], ['uGX', gx]]);
-    for (let i = 0; i < 18; i++) {
+    for (let i = 0; i < (economy ? 8 : 18); i++) {
       this.run(this.pPress, this.prs[1], [['uP', this.prs[0].tex[0]], ['uDiv', this.div.tex[0]], ['uGX', gx]]);
       this.swap(this.prs);
     }
@@ -298,8 +299,8 @@ export class Fluid {
     this.swap(this.dye);
 
     this.splats(this.waveSplats, this.wave[0]);
-    const n = Math.max(1, Math.min(4, Math.round(dt * 120)));
-    for (let i = 0; i < n; i++) {
+    // Two 120 Hz wave substeps per 60 Hz fluid tick.
+    for (let i = 0; i < 2; i++) {
       this.run(this.pWave, this.wave[1], [['uW', this.wave[0].tex[0]], ['uGX', gx]]);
       this.swap(this.wave);
     }

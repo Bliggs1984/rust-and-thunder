@@ -65,6 +65,8 @@ export interface BossExtras {
   squadTarget?(): [number, number] | null;
   readonly goal?: string;
   victory?: boolean;
+  /** False while all parts are out of reach, for example at cruising altitude. */
+  readonly inRange?: boolean;
   partRect?(p: BossPartLike): [number, number, number, number] | null;
   /** a drone launched now would get through its countermeasures (flares, smoke); absent = always (the bot asks) */
   droneOpen?(): boolean;

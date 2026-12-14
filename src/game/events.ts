@@ -1124,7 +1124,7 @@ export class MapEvents {
           w.scrap += o.n;
           w.stats.scrapPicked += o.n;
           pop(`+${o.n} SCRAP`, [1, 0.85, 0.4]);
-          w.snd('scrap', at.cx, 0.8);
+          w.snd('scrap', at.cx, 0.8, at.cy);
           break;
         case 'pay':
           w.scrap = Math.max(0, w.scrap - o.n);
@@ -1144,12 +1144,12 @@ export class MapEvents {
           break;
         case 'part': {
           let id: string | null = o.id ?? null;
-          if (id) w.found.push(id);
-          else id = w.rollFound(!!o.captured);
+          if (id) w.collectPart(id);
+          else id = w.rollFound(o.captured);
           w.partsFound++;
           w.stats.partsPicked++;
           pop(`+${(id && partById(id)?.name) || 'PART'}`, [0.6, 0.9, 1]);
-          w.snd('part', at.cx, 0.8);
+          w.snd('part', at.cx, 0.8, at.cy);
           break;
         }
         case 'armour':
@@ -1160,7 +1160,7 @@ export class MapEvents {
               w.popups.push({ x: t.cx, y: t.cy - 10, text: `+${g}`, t: 0, col: [0.5, 1, 0.5] });
             }
           }
-          w.snd('patch', at.cx, 0.8);
+          w.snd('patch', at.cx, 0.8, at.cy);
           break;
         case 'recruit':
           if (this.region < 1) this.noRecruit(); // region 1 has no event recruits
@@ -1327,7 +1327,7 @@ export class MapEvents {
     w.flashes.push({ x: xs / n, y: ys / n, t: 0, max: 30, r: 60, col: [1, 0.85, 0.5], z: 12 });
     w.sparks(xs / n, ys / n, 10, [1, 0.85, 0.4]);
     w.note('NEW BRIDGE OVER THE RIVER', 'power');
-    w.snd('patch', xs / n, 1);
+    w.snd('patch', xs / n, 1, ys / n);
   }
 
   // ---------- objectives ----------
@@ -1424,7 +1424,7 @@ export class MapEvents {
       this.stats.done++;
       this.resolve(p);
       w.note(`${p.def.title} · DONE`, 'power');
-      w.snd('town-freed', p.x, 0.6);
+      w.snd('town-freed', undefined, 0.6);
       this.say(p.def.thanks, p);
       if (this.give(o.then, p)) this.recruitDue = p.place;
     } else {
@@ -1454,7 +1454,7 @@ export class MapEvents {
       if (d <= EV.fetchR) {
         if (f.hold > 0) {
           f.prog++;
-          if (f.prog % 30 === 0 && f.prog < f.hold) w.snd('capture-tick', f.x, 0.6);
+          if (f.prog % 30 === 0 && f.prog < f.hold) w.snd('capture-tick', f.x, 0.6, f.y);
           if (f.prog >= f.hold) this.finish(o, true);
         } else this.finish(o, true);
       } else if (f.prog > 0) f.prog = Math.max(0, f.prog - 1);
@@ -1495,7 +1495,7 @@ export class MapEvents {
           e.hp--;
           w.booms.push({ x: bl.x, y: bl.y, big: false, t: 0 });
           w.sparks(bl.x, bl.y, 6, [1, 0.7, 0.3]);
-          w.snd('armor', e.x, 0.8);
+          w.snd('armor', e.x, 0.8, e.y);
           w.popups.push({ x: e.x, y: e.y - 12, text: e.hp > 0 ? `${o.ev.def.vehicle ?? 'TRACTOR'} HIT` : 'BROKEN DOWN', t: 0, col: [1, 0.5, 0.35] });
         }
       }

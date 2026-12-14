@@ -134,6 +134,7 @@
 #chud img, #chud canvas { display: block; image-rendering: pixelated; flex: none; }
 #chud .px { flex: none; }
 #chud .cp-abs { position: absolute; }
+#chud span.gone, #chud .compact .own1, #chud .compact .own2 { display: none; }
 #chud .cp-row { display: flex; align-items: center; gap: calc(var(--u) * 3); }
 #chud .cp-col { display: flex; flex-direction: column; gap: calc(var(--u) * 3); }
 #chud .cp-none { display: none; }
@@ -301,7 +302,7 @@
 .record { animation: blink 0.5s steps(1) infinite; }
 
 #fps { position: absolute; left: 12px; top: 10px; }
-#mute { position: absolute; right: 16px; bottom: 14px; }
+#mute { position: absolute; right: 16px; bottom: 14px; padding: 3px 5px; background: #0b0c0ed9; color: var(--ink); }
 
 /* ---------- campaign Phase 2 run loop: menu notes, region clear, retreat, workshop prompt ---------- */
 .menu .it .lbl { display: flex; flex-direction: column; gap: 7px; }
@@ -310,6 +311,9 @@
 .kv { display: grid; grid-template-columns: auto auto; gap: 12px 40px; justify-content: center; align-items: center; text-align: left; }
 .kv .v { text-align: right; }
 .kv .hide { visibility: hidden; }
+@media (max-height: 760px) {
+  .results.camp-card .kv { row-gap: 6px; }
+}
 .rtotal.one { display: flex; justify-content: center; }
 .radio-line { display: flex; gap: 16px; align-items: flex-start; text-align: left; padding: 12px; background: #15171b; box-shadow: 0 0 0 2px var(--line), inset 2px 2px 0 #30343b; margin-top: 14px; }
 .radio-line .face { width: 72px; height: 72px; flex: none; box-shadow: 0 0 0 3px var(--line); image-rendering: pixelated; }

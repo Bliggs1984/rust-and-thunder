@@ -5,7 +5,7 @@ import { reseed } from './ai-sim-seed';
 import { regionBot } from '../src/game/bot';
 import { BRICK, DX, DY, EMPTY, LEFT, RIGHT, ROAD, STEEL, UP, WATER } from '../src/game/constants';
 import { newRun } from '../src/game/run';
-import { regionWorld } from '../src/game/save';
+import { fitTank, regionWorld } from '../src/game/save';
 import { TR, type Tricks } from '../src/game/tricks';
 import { Bullet, newPState, type PInput, type PState, type Tank, type World } from '../src/game/world';
 
@@ -39,7 +39,7 @@ function world(seed: number, region = 0): { w: World; tr: Tricks; p: Tank } {
 /** Run n updates; enemies other than convoy escorts are removed so the tricks are judged alone. Drains the queues the
  * app drains (sounds, toasts, radio) into the returned log. */
 function run(w: World, n: number, inp: PInput | ((w: World) => PInput) = IDLE, until?: () => boolean, keepEnemies = false) {
-  const ev: { f: number; n: string; x: number; v: number }[] = [];
+  const ev: { f: number; n: string; x?: number; v: number }[] = [];
   const notes: { f: number; text: string }[] = [];
   const radio: { f: number; text: string }[] = [];
   for (let i = 0; i < n; i++) {
@@ -166,21 +166,36 @@ function clearStatics(tr: Tricks): void {
   check('d6 own gun cannot hit a drone straight overhead', !hit && g.tr.stats.dronesDown === 0, `hover ${d.phase}, hit ${hit}`);
 }
 
-// jammer: a fitted jammer makes drones in range drift away and crash
+// A jammer must be activated, then recharge even if a player changes equipment.
 {
   const { w, tr, p } = world(105);
   clearStatics(tr);
   place(p, openSpot(w));
-  p.fitted = { jammer: 'aerial-jammer' };
+  fitTank(p, { jammer: 'aerial-jammer' });
   const a0 = p.armour;
-  const d = tr.launchDrone(0, 'attack', [p.cx + 250, p.cy + 20])!;
+  const d = tr.launchDrone(0, 'attack', [p.cx + 60, p.cy])!;
+  run(w, 3);
+  check('d7a fitted jammer stays idle', tr.stats.jammed === 0 && d.phase === 'in', d.phase);
+  run(w, 1, { ...IDLE, ability: 5 });
+  const start = w.frame;
   let minD = 1e9;
   run(w, 25 * 60, IDLE, () => {
     if (d.phase !== 'dead') minD = Math.min(minD, Math.hypot(d.x - p.cx, d.y - p.cy));
     return tr.stats.jamCrash > 0;
   });
   check('d7 jammer makes the drone fail', tr.stats.jammed === 1 && tr.stats.jamCrash === 1 && tr.stats.drops === 0 && p.armour === a0 && minD > 50,
-    `jammed ${tr.stats.jammed}, crashed ${tr.stats.jamCrash} at ${sec(w.frame)}, closest ${minD.toFixed(0)} px (range ${TR.jamR['aerial-jammer']}), armour ${a0} -> ${p.armour}`);
+    `jammed ${tr.stats.jammed}, crashed ${tr.stats.jamCrash} at ${sec(w.frame)}, closest ${minD.toFixed(0)} px, armour ${a0} -> ${p.armour}`);
+  run(w, start + 240 - w.frame);
+  const next = tr.launchDrone(0, 'attack', [p.cx + 42, p.cy])!;
+  fitTank(p, { jammer: 'oven-jammer' });
+  run(w, 1, { ...IDLE, ability: 5 });
+  check('d7b burst expires, refit cannot skip recharge', next.phase === 'in' && tr.jamWait(0) === 959, `wait ${tr.jamWait(0)}`);
+  tr.drones.length = 0;
+  run(w, tr.jamWait(0) - 1);
+  const spot = tr.launchDrone(0, 'spot', [p.cx + 80, p.cy])!;
+  run(w, 1, { ...IDLE, ability: 5 });
+  check('d7c wider oven burst ready on the exact frame', spot.phase === 'jam' && p.jamUntil - w.frame === 360 && tr.jamWait(0) === 1800,
+    `spotter ${spot.phase}, next use in ${sec(tr.jamWait(0))}`);
 }
 
 // spotter: watches, reports to the director, artillery follows; shot first, nothing follows
@@ -289,7 +304,7 @@ for (const region of [0, 4]) {
   const g = world(302);
   clearStatics(g.tr);
   place(g.p, openSpot(g.w, 40, 40, 80, 20), UP);
-  g.p.fitted = { plough: 'farm-harrow' };
+  fitTank(g.p, { plough: 'farm-harrow' });
   const b0 = g.p.armour;
   g.tr.mines.push({ x: g.p.cx - 4, y: g.p.y - 24, alive: true, shown: false, decal: false, field: 0 }, { x: g.p.cx + 5, y: g.p.y - 40, alive: true, shown: false, decal: false, field: 0 });
   run(g.w, 3 * 60, { dir: UP, fire: false });

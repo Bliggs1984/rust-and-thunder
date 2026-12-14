@@ -12,10 +12,9 @@ export const NH = 224;
  * Screen-space buffers carry a guard on the right/bottom: when the camera sits between native pixels
  * the final pass slides the image by up to 1 px, so the world is lit 1 px past litRect, also when
  * litRect is the whole screen. Screen px (x, y) is buffer texel (x, y) in every buffer. The guard is
- * 4-7 px (only 1 is used): buffer sizes are multiples of 4 so the cascades' mip levels stay exact 2x2
- * averages of the screen pixels. 256 x 224 -> 260 x 228.
+ * at least 4 px. All five cascade sizes must divide evenly, including the last (1/16).
  */
-const guarded = (n: number) => (n + 4 + 3) & ~3;
+const guarded = (n: number) => (n + 4 + 15) & ~15;
 /** A camera jump larger than this (native px) is a cut: histories reset instead of shifting. */
 const CUT = 64;
 const MAX_LIGHTS = 256;
@@ -127,8 +126,24 @@ export class Renderer {
   emGain = 3.0;
   giStr = 0.9;
   haze = 0.9;
-  /** seconds since the last frame (set by the app) */
-  dt = 1 / 60;
+  /** One fixed step for fluid emitters, regardless of display refresh. */
+  readonly dt = 1 / 60;
+  fluidTick = 0;
+  fluidSteps = 0;
+  feedFluid: (() => void) | null = null;
+  economy = false;
+  private elapsed = 1 / 60;
+  private fraction = 0;
+  private wasRTX = false;
+
+  beginFrame(seconds: number): void {
+    this.elapsed = seconds;
+    // Bound catch-up after a stall. Keep the fractional tick across frames.
+    this.fraction += Math.min(2, seconds * 60);
+    this.fluidSteps = Math.floor(this.fraction + 1e-8);
+    this.fraction -= this.fluidSteps;
+    this.feedFluid = null;
+  }
   wind: [number, number] = [0, 0];
   /** CSS px kept free around the game view for the HUD: top, right, bottom, left. */
   reserve = [0, 0, 0, 0];
@@ -136,7 +151,8 @@ export class Renderer {
   resetHistory = true;
   frame = 0;
   feather = 0;
-  maxK = 6;
+  readonly fullK = 6;
+  maxK = this.fullK;
   /** the playfield cell map is uploaded (enables foam along banks) */
   hasCells = false;
 
@@ -195,7 +211,7 @@ export class Renderer {
   private shockArr = new Float32Array(32);
 
   constructor(public canvas: HTMLCanvasElement, public atlas: Atlas) {
-    const gl = canvas.getContext('webgl2', { antialias: false, alpha: false, premultipliedAlpha: false, preserveDrawingBuffer: true });
+    const gl = canvas.getContext('webgl2', { antialias: false, alpha: false, premultipliedAlpha: false });
     if (!gl) throw new Error('WebGL2 is not available in this browser.');
     this.gl = gl;
     this.hdrOK = !!gl.getExtension('EXT_color_buffer_float');
@@ -598,7 +614,7 @@ export class Renderer {
     const env = this.env;
     const [aw, ah] = [this.atlas.W, this.atlas.H];
     const bindAtlas = () => this.atlasTex.forEach((t, i) => this.tex(i, t));
-    const dt = Math.min(1 / 30, Math.max(1 / 500, this.dt));
+    const elapsedTicks = this.elapsed * 60;
     const pix = this.pixel ? 1 : 0;
     const rtx = this.rtx && !!this.rc;
     const k = this.k;
@@ -618,8 +634,7 @@ export class Renderer {
       gl.enable(gl.SCISSOR_TEST);
       gl.scissor(lit[0] * k, lit[1] * k, lit[2] * k, lit[3] * k);
     };
-    if (Math.abs(sx - this.fluidScroll[0]) > CUT || Math.abs(sy - this.fluidScroll[1]) > CUT
-      || Math.abs(sx - this.histScroll[0]) > CUT || Math.abs(sy - this.histScroll[1]) > CUT) this.resetHistory = true;
+    if (Math.abs(sx - this.fluidScroll[0]) > CUT || Math.abs(sy - this.fluidScroll[1]) > CUT) this.resetHistory = true;
 
     // 0. decals (terrain space: screen px + scroll) and history resets
     this.decalT.bind();
@@ -636,18 +651,23 @@ export class Renderer {
       this.decal.flush();
       gl.disable(gl.BLEND);
     }
-    if (this.resetHistory) {
+    // Lighting history goes stale with RTX disabled. Re-enable it without clearing moving fluid.
+    const freshLight = this.resetHistory || (rtx && !this.wasRTX);
+    this.wasRTX = rtx;
+    if (freshLight) {
       for (const t of [...this.gi, ...this.refl]) {
         t.bind();
         gl.clearColor(0, 0, 0, 1);
         gl.clear(gl.COLOR_BUFFER_BIT);
       }
-      this.fluid?.reset();
       this.rc?.clear();
+      this.histRect = [0, 0, 0, 0];
+      this.histScroll = [sx, sy];
+    }
+    if (this.resetHistory) {
+      this.fluid?.reset();
       this.resetHistory = false;
       this.fluidScroll = [sx, sy];
-      this.histScroll = [sx, sy];
-      this.histRect = [...lit];
     }
 
     // 1. gbuffer
@@ -699,8 +719,12 @@ export class Renderer {
       // carry last frame's fields along with the camera before this frame's splats go in
       this.fluid.shift(sx - this.fluidScroll[0], sy - this.fluidScroll[1]);
       this.fluidScroll = [sx, sy];
-      this.fluid.wind = this.wind;
-      this.fluid.step(dt, this.gb.tex[1]);
+      for (let i = 0; i < this.fluidSteps; i++) {
+        this.fluidTick++;
+        this.feedFluid?.();
+        this.fluid.wind = this.wind;
+        this.fluid.step(this.gb.tex[1], this.economy);
+      }
     }
     const dye = this.fluid ? this.fluid.dyeTex : this.black;
 
@@ -727,7 +751,7 @@ export class Renderer {
       this.hdr.bind();
       this.pLight.use();
       bindG(this.pLight);
-      this.pLight.f('uFog', rtx ? env.fog : 0);
+      this.pLight.f('uFog', rtx ? env.fog : 0).i('uShadowSteps', this.economy ? 10 : 20);
       gl.bindVertexArray(this.lightVao);
       gl.bindBuffer(gl.ARRAY_BUFFER, this.lightVbo);
       gl.bufferSubData(gl.ARRAY_BUFFER, 0, this.lights, 0, this.nLights * LF);
@@ -763,7 +787,7 @@ export class Renderer {
       this.gi[cur].bind();
       this.pGI.use();
       bindG(this.pGI);
-      this.pGI.i('uHist', 3).f('uFrame', this.frame).f('uBlend', 0.15).v4('uField', ...lit)
+      this.pGI.i('uHist', 3).f('uFrame', this.frame).f('uBlend', 1 - 0.85 ** elapsedTicks).v4('uField', ...lit)
         .v2('uHistOff', hx, hy).v4('uHistRect', hr[0], hr[1], hr[2], hr[3]);
       this.tex(3, this.gi[prev].tex[0]);
       this.fullscreen();
@@ -771,7 +795,7 @@ export class Renderer {
       this.refl[cur].bind();
       this.pRefl.use();
       bindG(this.pRefl);
-      this.pRefl.i('uRad', 3).i('uHist', 4).f('uFrame', this.frame).f('uBlend', 0.3).v3('uSky', env.sky).v4('uField', ...lit)
+      this.pRefl.i('uRad', 3).i('uHist', 4).f('uFrame', this.frame).f('uBlend', 1 - 0.7 ** elapsedTicks).v3('uSky', env.sky).v4('uField', ...lit)
         .v2('uHistOff', hx, hy).v4('uHistRect', hr[0], hr[1], hr[2], hr[3]);
       this.tex(3, this.rc.scene.tex[0]);
       this.tex(4, this.refl[prev].tex[0]);

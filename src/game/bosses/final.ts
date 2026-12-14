@@ -401,7 +401,7 @@ export class FinalBoss implements BossLike, BossExtras {
     this.say('HQ', `THIS IS IT. THEIR COMMAND POST, CALLSIGN ${this.name}, IS DUG IN NEAR ${this.lairNear || 'THE FRONT'}. TAKE IT AND THE WAR IS OVER.`);
     this.say(WHO, `${this.name}: FROSTBITE, ROLL OUT. NOBODY REACHES THIS GATE.`);
     w.note('BOSS LOCATED', 'warn');
-    w.snd('column', this.cx, 1);
+    w.snd('column', this.cx, 1, this.cy);
     this.logEv(`revealed: site ${this.site} facing ${this.face}, escort ${n}`);
   }
 
@@ -418,7 +418,7 @@ export class FinalBoss implements BossLike, BossExtras {
     w.flashes.push({ x, y, t: 0, max: 80, r: 200, col: [1, 0.55, 0.2], z: 30 });
     w.shocks.push({ x, y, t: 0, max: 50, size: 2.6 });
     w.shake = 8;
-    w.snd('bigexplode', x, 1);
+    w.snd('bigexplode', x, 1, y);
     const a = rand() * Math.PI * 2;
     tk.turretOff = [Math.round(Math.cos(a) * 5), Math.round(Math.sin(a) * 5)];
     debrisBurst(w, x, y, 24, [[0.7, 0.72, 0.75], [0.2, 0.2, 0.2]], 2.2, 10);
@@ -486,7 +486,7 @@ export class FinalBoss implements BossLike, BossExtras {
         }
       }
       w.shake = Math.max(w.shake, 3);
-      w.snd('thud', tk.cx, 0.9);
+      w.snd('thud', tk.cx, 0.9, tk.cy);
     }
   }
 
@@ -502,7 +502,7 @@ export class FinalBoss implements BossLike, BossExtras {
     this.nextDrone = w.frame + this.gap(60 * 12);
     this.say('SPANNER', 'THREE GUN BUNKERS ON THAT POST. KNOCK THEM OUT, THEN HIS FRONT DOOR. WATCH THE SKY.');
     w.note('PHASE 2: BUNKER GUNS', 'warn');
-    w.snd('column', this.cx, 0.8);
+    w.snd('column', this.cx, 0.8, this.cy);
     this.callColumn();
     this.logEv('phase 2');
   }
@@ -545,7 +545,7 @@ export class FinalBoss implements BossLike, BossExtras {
     if (g.reload > 0) g.reload--;
     if (g.glow >= 0) {
       g.glow++;
-      if (g.glow % 12 === 1) w.snd('boss-charge', gx, 0.8);
+      if (g.glow % 12 === 1) w.snd('boss-charge', gx, 0.8, gy, Math.floor(g.glow / 12));
       if (g.glow >= this.tell(FINAL.gunGlow)) {
         g.glow = -1;
         this.fireGun(g);
@@ -594,7 +594,7 @@ export class FinalBoss implements BossLike, BossExtras {
     for (let i = 0; i < 4; i++) {
       w.parts.push({ x: mx, y: my, z: 8, vx: dx * (0.4 + rand() * 0.6) + (rand() - 0.5) * 0.6, vy: dy * (0.4 + rand() * 0.6) + (rand() - 0.5) * 0.6, vz: 0.05, life: 0, max: 36, col: [0.6, 0.6, 0.62], kind: 2, r: 2.5 });
     }
-    w.snd('boss-cannon', mx, 0.9);
+    w.snd('boss-cannon', mx, 0.9, my);
   }
 
   // ---------- phase 3: the command car runs ----------
@@ -618,7 +618,7 @@ export class FinalBoss implements BossLike, BossExtras {
     this.say(WHO, `${this.name}: THE POST IS LOST. I AM LEAVING. COVER THE CAR.`);
     this.say('HQ', 'THE COMMANDER IS RUNNING FOR THE ROAD OUT. STOP THAT CAR AND IT IS OVER.');
     w.note('STOP THE COMMAND CAR!', 'warn');
-    w.snd('column', c.cx, 1);
+    w.snd('column', c.cx, 1, c.cy);
     this.callColumn();
     this.logEv(`phase 3: car out, escort ${n}, running for ${this.exit}`);
   }
@@ -679,7 +679,7 @@ export class FinalBoss implements BossLike, BossExtras {
       this.say('HQ', 'HE MADE THE ROAD... AND THE PARTISANS JUST BLEW IT UNDER HIM. HE IS TURNING BACK. GET HIM.');
       w.note('ROAD BLOWN: HE IS TURNING BACK', 'info');
       w.explode(ex + 8 + DX[c.dir] * 18, ey + 8 + DY[c.dir] * 18, true);
-      w.snd('bigexplode', ex, 0.8);
+      w.snd('bigexplode', ex, 0.8, ey);
       this.logEv('car reached the exit: road blown');
       return;
     }
@@ -730,7 +730,7 @@ export class FinalBoss implements BossLike, BossExtras {
     }
     if (n) {
       this.stats.rams++;
-      w.snd('brick', c.cx, 0.8);
+      w.snd('brick', c.cx, 0.8, c.cy);
     } else {
       this.carBlocked++;
     }
@@ -754,7 +754,7 @@ export class FinalBoss implements BossLike, BossExtras {
       b.range = FINAL.carMgRange + 12;
       w.bullets.push(b);
       w.flashes.push({ x: c.cx + ux * 9, y: c.cy + uy * 9, t: 0, max: 4, r: 22, col: [1, 0.8, 0.4], z: 10 });
-      w.snd('eshoot', c.cx, 0.3);
+      w.snd('eshoot', c.cx, 0.3, c.cy);
       this.stats.carShots++;
       g.n--;
       g.t = g.n ? FINAL.carMgGap : this.tell(FINAL.carMgPause);
@@ -863,7 +863,7 @@ export class FinalBoss implements BossLike, BossExtras {
     w.flashes.push({ x: wx, y: wy, t: 0, max: 10, r: 40 + dmg * 6, col: [1, 0.6, 0.3], z: 12 });
     w.booms.push({ x: wx, y: wy, big: false, t: 0 });
     w.shake = Math.max(w.shake, 1 + dmg * 0.3);
-    w.snd('armor', wx, 1);
+    w.snd('armor', wx, 1, wy);
     w.popups.push({ x: wx, y: wy - 8, text: `-${dmg}`, t: 0, col: [1, 0.6, 0.3] });
     this.logEv(`hit ${p.id} -${dmg} (${p.hp}/${p.max})`);
     if (p.hp > 0) return;
@@ -874,7 +874,7 @@ export class FinalBoss implements BossLike, BossExtras {
     w.explode(h.cx, h.cy, true);
     w.shocks.push({ x: h.cx, y: h.cy, t: 0, max: 26, size: 1 });
     w.shake = Math.max(w.shake, 4);
-    w.snd('boss-part', h.cx, 0.9);
+    w.snd('boss-part', h.cx, 0.9, h.cy);
     debrisBurst(w, h.cx, h.cy, 12, [[0.75, 0.78, 0.8], [0.25, 0.25, 0.26]], 1.6, 10);
     w.scrap += FINAL.partScrap;
     w.popups.push({ x: h.cx, y: h.cy - 14, text: `+${FINAL.partScrap} SCRAP`, t: 0, col: [1, 0.85, 0.4] });
@@ -899,7 +899,7 @@ export class FinalBoss implements BossLike, BossExtras {
     this.stats.noPen++;
     w.sparks(wx, wy, 7, [1, 0.95, 0.8]);
     w.flashes.push({ x: wx, y: wy, t: 0, max: 6, r: 26, col: [1, 0.9, 0.7], z: 10 });
-    w.snd('steel', wx, 1);
+    w.snd('steel', wx, 1, wy);
     if (w.frame - this.lastPop > 90) {
       this.lastPop = w.frame;
       w.popups.push({ x: wx, y: wy - 8, text: why, t: 0, col: [0.75, 0.8, 0.88] });
@@ -959,7 +959,7 @@ export class FinalBoss implements BossLike, BossExtras {
       const ey = y + (rand() - 0.5) * 16;
       w.explode(ex, ey, false);
       w.sparks(ex, ey, 8, [1, 0.75, 0.35]);
-      w.snd('explode', ex, 0.7);
+      w.snd('explode', ex, 0.7, ey);
     }
     if (t % 3 === 0) smokePuff(w, x, y, true);
     if (t >= FINAL.dieFrames) this.finale();
@@ -981,7 +981,7 @@ export class FinalBoss implements BossLike, BossExtras {
     w.shocks.push({ x, y, t: 0, max: 60, size: 3.4 });
     w.shocks.push({ x, y, t: 0, max: 36, size: 1.6 });
     w.shake = 10;
-    w.snd('bigexplode', x, 1);
+    w.snd('bigexplode', x, 1, y);
     debrisBurst(w, x, y, 26, [[0.75, 0.78, 0.8], [0.2, 0.2, 0.2]], 2.4, 10);
     w.decals.push({ k: 1, x, y, r: 18, col: [0.02, 0.02, 0.02], a: 0.6 });
     // rewards
@@ -989,13 +989,9 @@ export class FinalBoss implements BossLike, BossExtras {
     w.stats.bossScrap += FINAL.scrap;
     w.scrap += FINAL.scrap;
     w.popups.push({ x, y: y - 30, text: `+${FINAL.scrap} SCRAP`, t: 0, col: [1, 0.85, 0.4] });
-    for (let i = 0; i < FINAL.captured; i++) {
-      const id = w.rollFound(true);
-      w.partsFound++;
-      w.popups.push({ x, y: y - 20 + i * 8, text: id ? '+CAPTURED PART' : '+1 PART', t: 0, col: [0.6, 0.9, 1] });
-    }
-    w.snd('part', x, 0.9);
-    w.snd('clear', x, 1);
+    w.salvageBoss(x, y, FINAL.captured);
+    w.snd('part', x, 0.9, y);
+    w.snd('clear', undefined, 1);
     w.note('VICTORY!', 'power');
     w.note('THE WAR IS OVER', 'power');
     if (this.killer >= 0) w.addVetXp(this.killer, 1);
@@ -1042,7 +1038,7 @@ export class FinalBoss implements BossLike, BossExtras {
           const s = 0.9 + rand() * 0.6;
           f.sparks.push({ x: 0, y: 0, vx: Math.cos(a) * s, vy: Math.sin(a) * s });
         }
-        w.snd('firework', f.x, 0.7);
+        w.snd('firework', f.x, 0.7, f.y);
       } else {
         for (const s of f.sparks) {
           s.x += s.vx;
