@@ -111,7 +111,8 @@ const VET = [1, 2, 3].map((n) => {
 });
 
 // ---------- tracks (stock and fitted), with the fenders ----------
-type TrackKind = 'stock' | 'wide-tracks' | 'racing-tracks' | 'army-tracks';
+const TRACK_KINDS = ['stock', 'wide-tracks', 'racing-tracks', 'army-tracks', 'rail-tracks', 'ice-tracks'] as const;
+type TrackKind = typeof TRACK_KINDS[number];
 
 function trackArt(kind: TrackKind, frame: number): PixelArt {
   const a = new PixelArt(16, 16);
@@ -139,6 +140,10 @@ function trackArt(kind: TrackKind, frame: number): PixelArt {
           // bright steel links with one solid red racing stripe down the outside
           c = link ? 0x9a9ea2 : 0x74787c;
           if (outer) c = 0xc42a1a;
+        } else if (kind === 'ice-tracks') {
+          c = (y + frame) % 3 === 0 ? 0xd6f4ff : link ? 0x64849c : 0x304458;
+        } else if (kind === 'rail-tracks') {
+          c = edge ? 0x998576 : link ? 0xe39338 : 0x583c28;
         } else {
           c = link ? 0x3c3c40 : 0x26262a;
         }
@@ -288,6 +293,32 @@ const PARTS: Record<string, { pal: Pal; rows: string[] }> = {
       '......OOOO......',
       '......oooo......',
     ],
+  },
+  // Boss salvage: tow hook, twin feed clips, riveted copper plates, rescue markings,
+  // striped deck machinery and a bank of blue relay lamps.
+  'tow-diesel': {
+    pal: { Y: [0xf4b530, 0.7, 0.4], D: [0x332821, 0.66, 0.3], C: [0xbdb7a5, 0.72, 0.6] },
+    rows: [...Array(12).fill(''), '....DCD..DCD....', '....YDYCCYDY....', '....DDDCDDDD....', '.......CC.......'],
+  },
+  'feed-rack': {
+    pal: { C: [0xccc3ac, 0.73, 0.6], D: [0x494038, 0.7, 0.4], Y: [0xe29931, 0.84, 0.5] },
+    rows: ['', '.......DD.......', ...Array(4).fill('.......CD.......'), '', '', '.....YD..DY.....', '.....YD..DY.....', '.....DD..DD.....'],
+  },
+  'boiler-plate': {
+    pal: { B: [0xaa5734, 0.63, 0.5], D: [0x613521, 0.61, 0.4], C: [0xdfad74, 0.68, 0.6] },
+    rows: ['', '', '...CBBB..BBBC...', '...BBDD..DDBB...', '...CD......DC...', '...BD......DB...', '...CD......DC...'],
+  },
+  'rescue-skin': {
+    pal: { W: [0xeee6c9, 0.65, 0.2], O: [0xe85a14, 0.63, 0.3], D: [0x793416, 0.61, 0.3] },
+    rows: ['', '', '...OWO....OWO...', '...OWO....OWO...', '...DDD....DDD...', '...O........O...', '...W........W...', '...O........O...'],
+  },
+  'deck-loader': {
+    pal: { S: [0xa9cbdc, 0.76, 0.6], D: [0x284458, 0.73, 0.35], Y: [0xf4d840, 0.86, 0.35] },
+    rows: ['......DSSD......', ...Array(5).fill('.......SD.......'), '', '', '', '', '.....DSSSSD.....', '.....DYDYDD.....'],
+  },
+  'relay-drive': {
+    pal: { D: [0x2d3d4e, 0.64, 0.3], S: [0x8a9fac, 0.68, 0.5], L: [0x62e4ff, 0.71, 0.4, 0, 0x145070] },
+    rows: [...Array(12).fill(''), '....SSD..DSS....', '....DDDDDDDD....', '....SLSLLSLS....', '....DD....DD....'],
   },
   // drone jammers: a TV aerial over the left track, a microwave with a green light on the back deck
   'aerial-jammer': {
@@ -498,7 +529,6 @@ function dominionArt(type: number, frame: number, hp = 4): PixelArt {
 }
 
 // ---------- atlas ----------
-const TRACK_KINDS: TrackKind[] = ['stock', 'wide-tracks', 'racing-tracks', 'army-tracks'];
 
 /** Every BABUSYA / DIDO layer by atlas name (built once; the garage composes the same layers on a canvas). */
 let layers: Map<string, PixelArt> | null = null;

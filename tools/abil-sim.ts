@@ -184,6 +184,17 @@ const abil = (w: World) => w.abil!;
 
 // ---------- infantry ambush ----------
 {
+  const w = newWorld();
+  const a = abil(w);
+  w.charges[1] = 7;
+  for (let i = 0; i < ABIL.maxSquads; i++) step(w, press(2));
+  step(w, press(2));
+  check('full squad limit leaves reserve charges intact', !a.freeSquads && w.charges[1] === 4 && notes.includes('ALL SQUADS ARE OUT'),
+    `free ${a.freeSquads}, charges ${w.charges[1]}`);
+  a.squads[0].leaving = 20;
+  check('withdrawal immediately opens a slot', a.freeSquads === 1, `free ${a.freeSquads}`);
+}
+{
   // the hedge ahead: the squad goes into the trees and fires at a basic tank crossing its row
   const w = newWorld();
   notes = [];

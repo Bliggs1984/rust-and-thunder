@@ -10,7 +10,7 @@ import type { RegionBoss } from './bosses/types'; // Phase 4 boss hook
 import type { MapEvents } from './events'; // Phase 5 events hook
 import type { ArenaHook } from './arena'; // ?arena= test map
 import { FORT_CELLS, Flow, GameMap } from './map';
-import { partById, rollPart } from './parts'; // Phase 2 run loop: part pickups and depot rewards
+import { BOSS_PARTS, partById, rollPart } from './parts';
 import type { Depot, RegionSpec } from './region';
 import { ENV_LABEL, enemyQueue, envFor, stageDef, type EnvName, type StageDef } from './stages';
 
@@ -128,7 +128,7 @@ function newDepot(d: Depot): DepotState {
 export interface PInput {
   dir: number; // -1 = none
   fire: boolean;
-  /** campaign: ability key pressed this update (1-4 = drone, ambush, recon, patch), 0 = none */
+  /** campaign: ability key pressed this update (1-5 = drone, ambush, recon, patch, jammer), 0 = none */
   ability?: number;
   /** campaign: ability key held this update (1-3), 0 = none (aiming the drone etc.) */
   abilityHeld?: number;
@@ -160,6 +160,7 @@ export class Tank {
   spawn = 0;
   shield = 0;
   magnet = 0; // campaign: frames of salvage attraction for this player
+  jamUntil = 0; // end of this tank's active burst, in world frames
   frozen = 0;
   stun = 0;
   cooldown = 0;
@@ -266,7 +267,7 @@ export class World {
   flashes: Flash[] = [];
   decals: Decal[] = [];
   shocks: { x: number; y: number; t: number; max: number; size: number }[] = [];
-  ev: { n: string; x: number; v: number }[] = [];
+  ev: { n: string; x?: number; y?: number; v: number; pitchStep: number }[] = [];
   notes: { text: string; kind: 'power' | 'warn' | 'info'; icon: number; ms: number }[] = [];
   queue: number[];
   spawned = 0;
@@ -346,6 +347,8 @@ export class World {
   depots: DepotState[] = [];
   /** part ids found since the run last collected them (save.ts syncRun moves them into RunState.bin) */
   found: string[] = [];
+  ownedParts = new Set<string>();
+  bossSalvage: string[] = [];
   /** ?arena= test map (src/game/arena.ts): stages targets and tricks; null everywhere else */
   arena: ArenaHook | null = null;
   /** campaign: the run's own map (not a quick test): freed towns and destroyed depots are saved in RunState.progress */
@@ -706,9 +709,9 @@ export class World {
     }
   }
 
-  /** Queue a sound; x = playfield px (for stereo), v = volume. */
-  snd(n: string, x = this.pxW / 2, v = 1): void {
-    this.ev.push({ n, x, v });
+  /** Omit position for global cues. A charging source owns its own pitch step. */
+  snd(n: string, x?: number, v = 1, y?: number, pitchStep = 0): void {
+    this.ev.push({ n, x, y, v, pitchStep });
   }
 
   /** ms = how long the toast stays (default 2200; longer ones are the last to be pushed off by newer toasts) */
@@ -742,6 +745,7 @@ export class World {
     t.moving = false;
     if (this.over) return;
     if (this.region && inp.ability === 4) this.patch(t);
+    if (inp.ability === 5) this.tricks?.activateJammer(t);
     if (this.abil?.input(i, t, inp)) return; // Phase 3 hook: abilities may take over the tank (aiming)
     if (t.frozen > 0) {
       t.frozen--;
@@ -752,7 +756,7 @@ export class World {
       this.turn(t, inp.dir);
       this.move(t, speed);
       t.moving = true;
-      t.slide = this.onIce(t) ? 28 : 0;
+      t.slide = this.onIce(t) && t.fitted.tracks !== 'ice-tracks' ? 28 : 0;
     } else if (t.slide > 0) {
       t.slide--;
       if (!this.onIce(t) || !this.move(t, speed)) t.slide = 0;
@@ -894,7 +898,7 @@ export class World {
         life: 0, max: 22 + randInt(12), col: [0.55, 0.55, 0.58], kind: 2, r: 2.5,
       });
     }
-    this.snd(t.isPlayer ? 'shoot' : 'eshoot', t.cx, t.isPlayer ? 1 : 0.55);
+    this.snd(t.isPlayer ? 'shoot' : 'eshoot', t.cx, t.isPlayer ? 1 : 0.55, t.cy);
     return true;
   }
 
@@ -1022,7 +1026,7 @@ export class World {
     else b.y = Math.round(b.y / 4) * 4;
     this.sparks(b.x, b.y, 5, [1, 0.8, 0.4]);
     this.flashes.push({ x: b.x, y: b.y, t: 0, max: 6, r: 24, col: [1, 0.8, 0.5], z: 8 });
-    this.snd('ricochet', b.x);
+    this.snd('ricochet', b.x, 1, b.y);
     return true;
   }
 
@@ -1103,7 +1107,7 @@ export class World {
   impact(b: Bullet, broke: boolean, steel: boolean): void {
     if (b.dmg >= 3) { // Phase 4 boss hook: a heavy shell goes off like a tank
       this.explode(b.x, b.y, true);
-      this.snd('explode', b.x, 0.8);
+      this.snd('explode', b.x, 0.8, b.y);
       return;
     }
     if (b.mg) {
@@ -1115,7 +1119,7 @@ export class World {
     this.flashes.push({ x: b.x, y: b.y, t: 0, max: 10, r: 40, col: [1, 0.65, 0.3], z: 10 });
     this.decals.push({ k: 1, x: b.x, y: b.y, r: 4, col: [0.03, 0.03, 0.03], a: 0.35 });
     if (steel) this.sparks(b.x, b.y, 7, [1, 0.95, 0.8]);
-    this.snd(broke ? 'brick' : steel ? 'steel' : 'thud', b.x, b.owner.isPlayer ? 1 : 0.45);
+    this.snd(broke ? 'brick' : steel ? 'steel' : 'thud', b.x, b.owner.isPlayer ? 1 : 0.45, b.y);
   }
 
   debris(x: number, y: number, dir: number): void {
@@ -1166,7 +1170,7 @@ export class World {
     if (t.hp > 0) {
       t.flash = 8;
       this.sparks(t.cx, t.cy, 6, [0.9, 0.95, 1]);
-      this.snd('armor', t.cx);
+      this.snd('armor', t.cx, 1, t.cy);
       return;
     }
     this.killEnemy(t, pi);
@@ -1175,7 +1179,7 @@ export class World {
   killEnemy(t: Tank, pi: number): void {
     t.alive = false;
     this.explode(t.cx, t.cy, true);
-    this.snd('explode', t.cx);
+    this.snd('explode', t.cx, 1, t.cy);
     if (this.region) this.dropLoot(t);
     if (pi < 0) return;
     this.hitStop = Math.max(this.hitStop, HITSTOP_KILL);
@@ -1213,9 +1217,10 @@ export class World {
         let target: Tank | undefined;
         let distance = 64;
         for (const t of pl) {
-          if (!t.magnet) continue;
+          const reach = t.magnet ? 64 : t.fitted.engine === 'tow-diesel' ? 24 : 0;
+          if (!reach) continue;
           const d = Math.hypot(t.cx - p.x, t.cy - p.y);
-          if (d < distance) { target = t; distance = d; }
+          if (d < reach && d < distance) { target = t; distance = d; }
         }
         if (target && distance > 3) {
           p.x += (target.cx - p.x) * 3 / distance;
@@ -1234,11 +1239,11 @@ export class World {
           } else if (p.kind === 'part') {
             this.partsFound += p.amount;
             this.stats.partsPicked += p.amount;
-            const id = this.rollFound(true); // Phase 2 run loop: stripped from the wreck
+            const id = this.rollFound('any');
             const name = id ? partById(id)?.name : undefined;
             this.popups.push({ x: p.x, y: p.y - 4, text: name ? `+${name}` : '+1 PART', t: 0, col: [0.6, 0.9, 1] });
           } else if (p.kind === 'repair') {
-            const gain = Math.min(p.amount, t.armourMax - t.armour);
+            const gain = Math.min(p.amount + (t.fitted.armour === 'rescue-skin' ? 1 : 0), t.armourMax - t.armour);
             t.armour += gain;
             if (t.armour > LOW_ARMOUR) this.lowWarned[t.player] = false;
             this.note(`+${gain} ARMOUR`, 'power');
@@ -1246,7 +1251,7 @@ export class World {
             t.magnet = 600;
             this.note('MAGNET 10S', 'power');
           }
-          this.snd(p.kind === 'magnet' ? 'pickup' : p.kind === 'repair' ? 'patch' : p.kind, p.x, 0.8);
+          this.snd(p.kind === 'magnet' ? 'pickup' : p.kind === 'repair' ? 'patch' : p.kind, p.x, 0.8, p.y);
           break;
         }
       }
@@ -1272,7 +1277,7 @@ export class World {
       t.armourMax++;
       t.armour++;
       this.note(`VETERAN RANK ${t.vet}`, 'power');
-      this.snd('life', t.cx, 0.7);
+      this.snd('life', undefined, 0.7);
       this.sparks(t.cx, t.cy, 8, [1, 0.85, 0.3]);
     }
     st.vet = t.vet;
@@ -1302,7 +1307,7 @@ export class World {
     this.stats.patches++;
     if (t.armour > LOW_ARMOUR) this.lowWarned[t.player] = false;
     this.note(`PATCHED +${gain}`, 'info');
-    this.snd('patch', t.cx, 0.9);
+    this.snd('patch', t.cx, 0.9, t.cy);
     this.sparks(t.cx, t.cy, 8, [1, 0.8, 0.4]);
     this.popups.push({ x: t.cx, y: t.cy - 10, text: `+${gain}`, t: 0, col: [0.5, 1, 0.5] });
   }
@@ -1322,7 +1327,7 @@ export class World {
       const held = this.enemies.some((e) => e.alive && !this.ai?.isHull(e) && e.cx >= rx && e.cx < rx + rw && e.cy >= ry && e.cy < ry + rh); // campaign AI hook: abandoned hulls don't hold a town
       if (near && !held) {
         town.progress = Math.min(1, town.progress + 1 / FREE_FRAMES);
-        if (this.frame % 30 === 0 && town.progress < 1) this.snd('capture-tick', town.cx, 0.6);
+        if (this.frame % 30 === 0 && town.progress < 1) this.snd('capture-tick', town.cx, 0.6, town.cy);
       } else {
         town.progress = Math.max(0, town.progress - FREE_DECAY);
       }
@@ -1338,7 +1343,7 @@ export class World {
     this.scrap += FREE_SCRAP;
     this.charges[3]++;
     this.note(`${town.name} FREED`, 'power');
-    this.snd('town-freed', town.cx, 1);
+    this.snd('town-freed');
     this.popups.push({ x: town.cx, y: town.cy - 14, text: `+${FREE_SCRAP} SCRAP`, t: 0, col: [1, 0.85, 0.4] });
     this.flashes.push({ x: town.cx, y: town.cy, t: 0, max: 40, r: 110, col: [1, 0.8, 0.3], z: 18 });
     this.sparks(town.cx, town.cy - 6, 16, [1, 0.85, 0.35]);
@@ -1348,11 +1353,30 @@ export class World {
   }
 
   // ---------- Phase 2 run loop methods (campaign): parts, depots, workshops ----------
-  /** Roll a part into `found` (the run collects it). captured = stripped from a wreck; falls back to the other pool. */
-  rollFound(captured: boolean): string | null {
-    const id = rollPart(rand, captured) ?? rollPart(rand, !captured);
-    if (id) this.found.push(id);
+  /** Record pickups immediately, including multiple finds before the run syncs. */
+  collectPart(id: string): void {
+    this.found.push(id);
+    this.ownedParts.add(id);
+  }
+
+  /** Depots and ordinary event rewards expand to all unlocked designs after Farmland. */
+  rollFound(captured: boolean | 'any' = this.stage === 1 ? false : 'any'): string | null {
+    const id = rollPart(rand, captured, this.stage, this.ownedParts);
+    if (id) this.collectPart(id);
     return id;
+  }
+
+  /** First campaign clears unlock a pair. Later clears still give two different captured parts. */
+  salvageBoss(x: number, y: number, count: number): void {
+    const pair = BOSS_PARTS[this.stage - 1];
+    for (let i = 0; i < count; i++) {
+      const id = pair?.[i] ?? rollPart(rand, true, this.stage, this.ownedParts, this.bossSalvage);
+      if (!id) continue;
+      this.bossSalvage.push(id);
+      this.collectPart(id);
+      this.partsFound++;
+      this.popups.push({ x, y: y - 20 + i * 8, text: `+${partById(id)!.name}`, t: 0, col: [0.6, 0.9, 1] });
+    }
   }
 
   /** True if a tank at (x, y) would overlap a standing depot target. */
@@ -1388,7 +1412,7 @@ export class World {
       this.destroyDepot(d, pi);
       return;
     }
-    this.snd(d.hp <= d.max / 2 ? 'explode' : 'armor', d.cx, 0.9);
+    this.snd(d.hp <= d.max / 2 ? 'explode' : 'armor', d.cx, 0.9, d.cy);
     if (d.hp === Math.floor(d.max / 2)) this.note(`${d.name} IS BURNING`, 'info');
   }
 
@@ -1400,7 +1424,7 @@ export class World {
     this.flashes.push({ x: d.cx, y: d.cy, t: 0, max: 80, r: 190, col: [1, 0.55, 0.2], z: 26 });
     this.shocks.push({ x: d.cx, y: d.cy, t: 0, max: 46, size: 2.4 });
     this.shake = 8;
-    this.snd('bigexplode', d.cx);
+    this.snd('bigexplode', d.cx, 1, d.cy);
     for (let i = 0; i < 18; i++) {
       const a = rand() * Math.PI * 2;
       const s = 0.6 + rand() * 1.8;
@@ -1413,7 +1437,7 @@ export class World {
     this.stats.depots++;
     this.scrap += DEPOT_SCRAP;
     this.popups.push({ x: d.cx, y: d.cy - 14, text: `+${DEPOT_SCRAP} SCRAP`, t: 0, col: [1, 0.85, 0.4] });
-    const id = this.rollFound(false);
+    const id = this.rollFound();
     this.partsFound++;
     const name = id ? partById(id)?.name : undefined;
     this.popups.push({ x: d.cx, y: d.cy - 4, text: name ? `+${name}` : '+1 PART', t: 0, col: [0.6, 0.9, 1] });
@@ -1433,7 +1457,7 @@ export class World {
         if (t === 9 || t === 22 || t === 40) {
           const a = rand() * Math.PI * 2;
           this.explode(d.cx + Math.cos(a) * 9, d.cy + Math.sin(a) * 9, t !== 22);
-          this.snd(t === 22 ? 'explode' : 'bigexplode', d.cx, 0.7);
+          this.snd(t === 22 ? 'explode' : 'bigexplode', d.cx, 0.7, d.cy);
         }
         every = t < DEPOT_BURN ? 4 : 16;
       } else if (d.hp <= d.max / 2) {
@@ -1464,7 +1488,7 @@ export class World {
       const y = h?.cy ?? (h?.y ?? 0) + 8;
       const name = id ? partById(id)?.name : undefined;
       if (h) this.popups.push({ x, y: y - 6, text: name ? `+${name}` : '+1 PART', t: 0, col: [0.6, 0.9, 1] });
-      this.snd('part', x, 0.8);
+      this.snd('part', x, 0.8, y);
     }
     this.note(hulls.length > 1 ? `${hulls.length} HULLS STRIPPED` : 'HULL STRIPPED', 'info');
     hulls.length = 0;
@@ -1502,7 +1526,7 @@ export class World {
       t.hover = st.hover = false;
       t.shield = 60;
       this.sparks(t.cx, t.cy, 10, [0.4, 0.7, 1]);
-      this.snd('armor', t.cx);
+      this.snd('armor', t.cx, 1, t.cy);
       this.note('HOVER LOST', 'info', 7);
       return;
     }
@@ -1516,12 +1540,12 @@ export class World {
         this.sparks(t.cx, t.cy, 4 + dmg * 3, [1, 0.78, 0.4]);
         this.flashes.push({ x: t.cx, y: t.cy, t: 0, max: 8, r: 36 + dmg * 6, col: [1, 0.6, 0.3], z: 10 });
         this.shake = Math.max(this.shake, 0.8 + dmg * 0.9);
-        this.snd('armour-hit', t.cx);
+        this.snd('armour-hit', t.cx, 1, t.cy);
         this.popups.push({ x: t.cx, y: t.cy - 10, text: `-${dmg}`, t: 0, col: [1, 0.4, 0.3] });
         if (t.armour <= LOW_ARMOUR && !this.lowWarned[t.player]) {
           this.lowWarned[t.player] = true;
           this.note(this.nPlayers > 1 ? `P${t.player + 1} LOW ARMOUR` : 'LOW ARMOUR', 'warn');
-          this.snd('armour-low', t.cx);
+          this.snd('armour-low');
         }
         return;
       }
@@ -1532,7 +1556,7 @@ export class World {
     this.explode(t.cx, t.cy, true);
     this.flashes.push({ x: t.cx, y: t.cy, t: 0, max: 50, r: 130, col: [1, 0.5, 0.2], z: 20 });
     this.shake = 5;
-    this.snd('bigexplode', t.cx);
+    this.snd('bigexplode', t.cx, 1, t.cy);
     st.level = 0;
     st.hover = st.gun = st.ricochet = false;
     if (st.lives > 0) {
@@ -1643,7 +1667,7 @@ export class World {
     this.addScore(t.player, 500);
     this.popups.push({ x: t.cx, y: t.cy, text: '500', t: 0, col: [1, 1, 1] });
     this.note(PW_NAMES[type], 'power', type);
-    this.snd(type === PW.TANK ? 'life' : type === PW.EMP ? 'emp' : type === PW.GRENADE ? 'grenade' : 'pickup', t.cx);
+    this.snd(type === PW.TANK ? 'life' : type === PW.EMP ? 'emp' : type === PW.GRENADE ? 'grenade' : 'pickup', t.cx, 1, t.cy);
   }
 
   // ---------- fx ----------

@@ -216,9 +216,15 @@ export function fitTank(t: Tank, loadout: Loadout): void {
   t.firepower = 0;
   t.reloadMul = 1;
   applyLoadout(t, loadout);
+  if (t.fitted?.jammer !== loadout.jammer) t.jamUntil = 0;
   t.fitted = { ...loadout }; // Phase 3: tricks.ts reads the jammer and plough slots
   t.armour = full ? t.armourMax : Math.min(t.armour, t.armourMax);
   noteBase(t); // Phase 3 crew: speed / reload perks scale from the parts' numbers
+}
+
+function ownedParts(run: RunState): Set<string> {
+  const fitted = run.fitted.flatMap((l) => Object.values(l)).filter((id): id is string => !!id);
+  return new Set([...run.bin, ...fitted]);
 }
 
 /**
@@ -242,6 +248,7 @@ export function regionWorld(run: RunState, ps: PState[], nPlayers: number, testS
   w.scrap = run.scrap;
   w.charges = [...run.charges];
   w.partsFound = run.bin.length;
+  w.ownedParts = ownedParts(run);
   w.onSpawn = (t) => fitTank(t, run.fitted[t.player] ?? {});
   for (const t of w.players) if (t) fitTank(t, run.fitted[t.player] ?? {});
   applyCrew(w, ensureCrew(run)); // Phase 3: unlocked abilities and perks
@@ -323,6 +330,7 @@ export function applyRunToWorld(w: World, run: RunState, armour?: [number, numbe
   w.scrap = run.scrap;
   w.charges = [...run.charges];
   w.partsFound = run.bin.length;
+  w.ownedParts = ownedParts(run);
   w.onSpawn = (t) => fitTank(t, run.fitted[t.player] ?? {});
   w.players.forEach((t, i) => {
     if (!t || !t.alive) return;

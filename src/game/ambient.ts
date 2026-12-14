@@ -50,7 +50,7 @@ export function drawAmbient(r: Renderer, w: World, ox: number, oy: number, time:
   // the fire glow and lamps matter at night; by day the fires still burn (smaller lights), lamps are off
   const night = w.env === 'night' ? 1 : w.env === 'dusk' || w.env === 'rain' ? 0.7 : 0.35;
   const [vx, vy, vw, vh] = [0, 0, r.nw, r.nh];
-  const f = Math.min(1 / 30, r.dt) * 60;
+  const f = r.fluidSteps;
   for (const s of spots) {
     const x = ox + s.x;
     const y = oy + s.y;
@@ -95,7 +95,7 @@ function fire(r: Renderer, s: AmbientSpot, x: number, y: number, t: number, nigh
     const ey = y - 2 - p * (16 + 12 * sz) + r.wind[1] * p * 0.3;
     r.fxRect(Math.round(ex), Math.round(ey), 1, 1, EMBER, 1.8 * (1 - p));
   }
-  if (r.hasFluid) {
+  if (r.hasFluid && f) {
     // a thin rising column: smoke, heat haze over the flames, a little fire colour at the base
     r.dyeSplat(x + Math.sin(t * 2 + s.seed * 9) * 1.5, y - 4, (big ? 3 : 2) + 2 * sz, (big ? 0.1 : 0.06) * sz * f, 0.1 * f, 0.03 * sz * f);
     r.velSplat(x, y - 7, 4, 0, -9 * f);

@@ -230,6 +230,7 @@ export class HeliBoss implements BossLike, BossExtras {
   get alive(): boolean { return this.state === 'lair' || this.state === 'hunt'; }
   /** low enough for shells and ambush rockets */
   get low(): boolean { return this.alt <= HELI.low + 1e-6; }
+  get inRange(): boolean { return this.low; }
   /** The engine takes hits once the tail rotor is gone. */
   exposed(): boolean { return this.parts[2].hp <= 0; }
   cleared(): boolean { return this.state === 'dead' && this.deadT > 90; }
@@ -365,7 +366,7 @@ export class HeliBoss implements BossLike, BossExtras {
     this.say('HQ', `THEIR GUNSHIP IS ON A PAD NEAR ${this.lairNear || 'THE RUINS'}. CALLSIGN ${this.name}. SHELLS AND DRONES ONLY REACH IT WHEN IT FLIES LOW. HIGH UP IT DROPS FLARES.`);
     this.say(WHO, `${this.name}: I SEE YOUR LITTLE LIGHTS DOWN THERE. GOOD HUNTING WEATHER.`);
     w.note('BOSS LOCATED', 'warn');
-    w.snd('column', this.cx, 1);
+    w.snd('column', this.cx, 1, this.cy);
     const n = w.ai?.bossEscort(HELI.escort, this.name, () => [this.cx, this.cy, this.dir]) ?? 0;
     this.stats.escorts = n;
     this.logEv(`revealed at ${this.x},${this.y} near ${this.lairNear}, ground team ${n}`);
@@ -376,7 +377,7 @@ export class HeliBoss implements BossLike, BossExtras {
     this.state = 'hunt';
     this.setMode('takeoff');
     this.say(WHO, `${this.name}: LIFTING OFF. WEAPONS HOT.`);
-    this.w.snd('heli-pitch', this.cx, 0.8);
+    this.w.snd('heli-pitch', this.cx, 0.8, this.cy);
     this.logEv('wakes');
   }
 
@@ -480,7 +481,7 @@ export class HeliBoss implements BossLike, BossExtras {
         if (Math.hypot(s.sx - this.cx, s.sy - this.cy) < 10 || this.modeT > 60 * 5) {
           this.setMode('strafeTell');
           this.stats.strafes++;
-          w.snd('heli-pitch', this.cx, 1);
+          w.snd('heli-pitch', this.cx, 1, this.cy);
           if (!this.told.strafe) {
             this.told.strafe = true;
             w.note('STRAFING RUN! GET OFF THE LINE', 'warn');
@@ -533,13 +534,12 @@ export class HeliBoss implements BossLike, BossExtras {
             this.told.salvo = true;
             w.note('ROCKETS INCOMING! LEAVE THE MARKS', 'warn');
           }
-          w.snd('boss-charge', this.cx, 0.6);
         }
         break;
       }
       case 'salvoTell':
         this.altTo(HELI.altAttack);
-        if (this.modeT % 15 === 1) w.snd('boss-charge', this.cx, 0.6);
+        if (this.modeT % 15 === 1) w.snd('boss-charge', this.cx, 0.6, this.cy, Math.floor(this.modeT / 15));
         if (this.modeT >= this.tell(HELI.salvoTell)) this.setMode('salvoFire');
         break;
       case 'salvoFire': {
@@ -565,7 +565,7 @@ export class HeliBoss implements BossLike, BossExtras {
           if (!at || !this.livePods().length) { this.setMode('recover'); break; }
           this.setMode('popTell');
           this.placeMarks(at, this.livePods().length, this.tell(HELI.popTell), this.livePods().length * HELI.chasers);
-          w.snd('heli-pitch', this.cx, 0.8);
+          w.snd('heli-pitch', this.cx, 0.8, this.cy);
           if (!this.told.pop) {
             this.told.pop = true;
             this.say(WHO, `${this.name}: POPPING UP. SURPRISE.`);
@@ -574,7 +574,7 @@ export class HeliBoss implements BossLike, BossExtras {
         break;
       case 'popTell':
         this.altTo(HELI.altPop);
-        if (this.modeT % 12 === 1) w.snd('boss-charge', this.cx, 0.6);
+        if (this.modeT % 12 === 1) w.snd('boss-charge', this.cx, 0.6, this.cy, Math.floor(this.modeT / 12));
         if (this.modeT >= this.tell(HELI.popTell)) this.setMode('salvoFire');
         break;
       case 'recover':
@@ -749,7 +749,7 @@ export class HeliBoss implements BossLike, BossExtras {
     w.flashes.push({ x: this.cx + DX[s.d] * 12, y: this.cy + DY[s.d] * 12, t: 0, max: 3, r: 26, col: [1, 0.85, 0.5], z: 14 });
     w.parts.push({ x, y, z: 3, vx: (rand() - 0.5) * 0.3, vy: -0.15, vz: 0.2, life: 0, max: 30, col: [0.42, 0.4, 0.38], kind: 2, r: 2.5 });
     w.decals.push({ k: 1, x, y, r: 1.5, col: [0.03, 0.03, 0.03], a: 0.35 });
-    w.snd('eshoot', x, 0.3);
+    w.snd('eshoot', x, 0.3, y);
     for (const p of w.livePlayers()) {
       if (Math.abs(p.cx - x) <= HELI.strafeR && Math.abs(p.cy - y) <= HELI.strafeR) {
         w.hitPlayer(p, this.proxy, HELI.strafeDmg);
@@ -795,7 +795,7 @@ export class HeliBoss implements BossLike, BossExtras {
       m.y = clamp(at[1] + (t ? DY[t.dir] * lead : 0) + (rand() - 0.5) * 4, 4, w.pxH - 4);
       m.t0 = w.frame;
       m.show = -1;
-      w.snd('boss-charge', m.x, 0.6);
+      w.snd('boss-charge', m.x, 0.6, m.y);
     }
   }
 
@@ -811,7 +811,7 @@ export class HeliBoss implements BossLike, BossExtras {
     const d = Math.hypot(m.x - sx, m.y - sy);
     this.rockets.push({ x: sx, y: sy, sx, sy, tx: m.x, ty: m.y, t: 0, dur: Math.max(8, Math.round(d / HELI.rocketSpeed)), mark: m });
     this.stats.rockets++;
-    w.snd('trick-rocket', sx, 0.9);
+    w.snd('trick-rocket', sx, 0.9, sy);
     w.flashes.push({ x: sx, y: sy, t: 0, max: 8, r: 34, col: [1, 0.7, 0.35], z: 14 });
     for (let k = 0; k < 3; k++) {
       w.parts.push({ x: sx, y: sy, z: 10, vx: (rand() - 0.5) * 0.4, vy: (rand() - 0.5) * 0.4, vz: 0, life: 0, max: 36, col: [0.6, 0.58, 0.55], kind: 2, r: 2.5 });
@@ -845,7 +845,7 @@ export class HeliBoss implements BossLike, BossExtras {
     w.decals.push({ k: 1, x, y, r: 7, col: [0.025, 0.022, 0.02], a: 0.6 });
     w.sparks(x, y, 9, [1, 0.7, 0.3]);
     for (let i = 0; i < 3; i++) smokePuff(w, x, y, false, 6);
-    w.snd('explode', x, 0.9);
+    w.snd('explode', x, 0.9, y);
     w.shake = Math.max(w.shake, 2);
     for (const p of w.livePlayers()) {
       if (Math.hypot(p.cx - x, p.cy - y) <= HELI.markR) {
@@ -872,7 +872,7 @@ export class HeliBoss implements BossLike, BossExtras {
     this.chopT = 0;
     let d = Infinity;
     for (const p of w.livePlayers()) d = Math.min(d, Math.hypot(p.cx - this.cx, p.cy - this.cy));
-    w.snd('heli-chop', this.cx, (this.mode === 'lair' ? 0.5 : 1) * (0.15 + 0.85 * clamp(1 - d / 420, 0, 1)));
+    w.snd('heli-chop', this.cx, (this.mode === 'lair' ? 0.5 : 1) * (0.15 + 0.85 * clamp(1 - d / 420, 0, 1)), this.cy);
   }
 
   /** Low over the ground the downdraft throws up spray and grit. */
@@ -999,8 +999,8 @@ export class HeliBoss implements BossLike, BossExtras {
       });
     }
     w.flashes.push({ x: this.cx, y: this.cy, t: 0, max: 14, r: 90, col: [1, 0.85, 0.6], z: 20 });
-    w.snd('trick-rocket', this.cx, 0.45);
-    w.snd('ricochet', this.cx, 0.35);
+    w.snd('trick-rocket', this.cx, 0.45, this.cy);
+    w.snd('ricochet', this.cx, 0.35, this.cy);
     if (n > 2 && w.frame - this.lastPop > 60) {
       this.lastPop = w.frame;
       w.popups.push({ x: this.cx, y: this.cy - 30, text: 'FLARES', t: 0, col: [1, 0.85, 0.5] });
@@ -1076,7 +1076,7 @@ export class HeliBoss implements BossLike, BossExtras {
     w.flashes.push({ x: wx, y: wy, t: 0, max: 10, r: 40 + dmg * 6, col: [1, 0.6, 0.3], z: 14 });
     w.booms.push({ x: wx, y: wy, big: false, t: 0 });
     w.shake = Math.max(w.shake, 1 + dmg * 0.3);
-    w.snd('armor', wx, 1);
+    w.snd('armor', wx, 1, wy);
     w.popups.push({ x: wx, y: wy - 8, text: `-${dmg}`, t: 0, col: [1, 0.6, 0.3] });
     this.logEv(`${kind} hit ${part.id} -${dmg} (${part.hp}/${part.max}) alt ${this.alt.toFixed(2)}`);
     if (part.hp <= 0) this.partLost(part, pi);
@@ -1087,7 +1087,7 @@ export class HeliBoss implements BossLike, BossExtras {
     this.stats.noPen++;
     w.sparks(wx, wy, 7, [1, 0.95, 0.8]);
     w.flashes.push({ x: wx, y: wy, t: 0, max: 6, r: 26, col: [1, 0.9, 0.7], z: 12 });
-    w.snd('steel', wx, 1);
+    w.snd('steel', wx, 1, wy);
     if (w.frame - this.lastPop > 90) {
       this.lastPop = w.frame;
       w.popups.push({ x: wx, y: wy - 8, text: 'NO PEN', t: 0, col: [0.75, 0.8, 0.88] });
@@ -1111,7 +1111,7 @@ export class HeliBoss implements BossLike, BossExtras {
     w.explode(cx, cy, true);
     w.shocks.push({ x: cx, y: cy, t: 0, max: 26, size: 0.9 });
     w.shake = Math.max(w.shake, 4);
-    w.snd('boss-part', cx, 0.8);
+    w.snd('boss-part', cx, 0.8, cy);
     debrisBurst(w, cx, cy, 10, [[0.28, 0.3, 0.27], [0.16, 0.16, 0.16]], 1.4, 10);
     w.scrap += HELI.partScrap;
     w.popups.push({ x: cx, y: cy - 14, text: `+${HELI.partScrap} SCRAP`, t: 0, col: [1, 0.85, 0.4] });
@@ -1189,7 +1189,7 @@ export class HeliBoss implements BossLike, BossExtras {
       const y = this.cy + (rand() - 0.5) * 24;
       w.explode(x, y, false);
       w.sparks(x, y, 8, [1, 0.75, 0.35]);
-      w.snd('explode', x, 0.7);
+      w.snd('explode', x, 0.7, y);
     }
     if (t >= HELI.dieFrames) this.crash();
   }
@@ -1210,8 +1210,8 @@ export class HeliBoss implements BossLike, BossExtras {
     w.shocks.push({ x, y, t: 0, max: 60, size: 3 });
     w.shocks.push({ x, y, t: 0, max: 36, size: 1.5 });
     w.shake = 10;
-    w.snd('bigexplode', x, 1);
-    w.snd('explode', x, 1);
+    w.snd('bigexplode', x, 1, y);
+    w.snd('explode', x, 1, y);
     debrisBurst(w, x, y, 30, [[0.28, 0.3, 0.27], [0.2, 0.2, 0.2], [0.5, 0.5, 0.52]], 2.4, 10);
     for (let i = 0; i < 12; i++) smokePuff(w, x + (rand() - 0.5) * 30, y + (rand() - 0.5) * 30, true);
     w.decals.push({ k: 1, x, y, r: 26, col: [0.02, 0.02, 0.02], a: 0.6 });
@@ -1225,12 +1225,8 @@ export class HeliBoss implements BossLike, BossExtras {
     w.stats.bossScrap += HELI.scrap;
     w.scrap += HELI.scrap;
     w.popups.push({ x, y: y - 30, text: `+${HELI.scrap} SCRAP`, t: 0, col: [1, 0.85, 0.4] });
-    for (let i = 0; i < HELI.captured; i++) {
-      const id = w.rollFound(true);
-      w.partsFound++;
-      w.popups.push({ x, y: y - 20 + i * 8, text: id ? '+CAPTURED PART' : '+1 PART', t: 0, col: [0.6, 0.9, 1] });
-    }
-    w.snd('part', x, 0.9);
+    w.salvageBoss(x, y, HELI.captured);
+    w.snd('part', x, 0.9, y);
     w.note(`${this.name} SHOT DOWN`, 'power');
     if (this.killer >= 0) w.addVetXp(this.killer, 1);
     this.say('HQ', `${this.name} IS DOWN. NO MORE SEARCHLIGHTS OVER THE RUINS. THIS REGION IS OURS.`);

@@ -402,7 +402,9 @@ const STOCK: Partial<Record<Slot, [string, string]>> = {
   barrel: ['OLD 100 MM', 'IT SHOOTS. THAT IS THE NICEST THING ANYONE HAS SAID ABOUT IT.'],
   tracks: ['FACTORY TRACKS', 'THE ORIGINAL TRACKS. SOME OF THE LINKS ARE ORIGINAL.'],
 };
-const FUTURE: Partial<Record<Slot, string>> = { jammer: 'WAITS FOR DRONES', plough: 'WAITS FOR MINES' };
+function jamControl(player: number): string {
+  return player ? '6 / NUM5 / LT' : '5 OR LT';
+}
 /** where each slot's leader line lands on the 32x32 tank */
 const AT: Record<Slot, [number, number]> = { armour: [8, 6], tracks: [3, 18], engine: [16, 27], barrel: [16, 3], jammer: [7, 22], plough: [27, 2] };
 const CRAFT = [
@@ -414,7 +416,7 @@ const CRAFT = [
 /** Phase 3: what each craftable charge does (the summary panel while its button is focused). */
 const CRAFT_INFO: [string, (cost: number, patch: number) => string][] = [
   ['CRAFTING AN FPV DRONE', (c) => `ABILITY 1: AIM, AND THE DRONE DIVES ON A TANK'S TOP ARMOUR. STRONG AGAINST ARMOURED TANKS. COSTS ${c} SCRAP HERE.`],
-  ['CRAFTING AN AMBUSH', (c) => `ABILITY 2: AN ANTI-TANK SQUAD HIDES IN TREES OR RUINS AND FIRES WHEN ENEMIES PASS. COSTS ${c} SCRAP HERE.`],
+  ['CRAFTING AN AMBUSH', (c) => `ABILITY 2: HIDE IN TREES OR RUINS. 3 SHARED SLOTS. ONE CHARGE, ${c} SCRAP EACH.`],
   ['CRAFTING A RECON DRONE', (c) => `ABILITY 3: SHOWS HIDDEN ENEMIES, MINES AND AMBUSHES FOR A WHILE. COSTS ${c} SCRAP HERE.`],
   ['CRAFTING A PATCH CHARGE', (c, p) => `A PATCH KIT FOR THE ROAD: ABILITY 4 MENDS ${p} ARMOUR WITHOUT SPENDING SCRAP. COSTS ${c} SCRAP HERE.`],
 ];
@@ -444,8 +446,20 @@ const Q_NONE = 'NOTHING IN THE BIN FOR THAT. STRIP A FEW WRECKS.';
 const clamp = (v: number, a: number, b: number) => Math.max(a, Math.min(b, v));
 const plural = (n: number, w: string) => `${n} ${w}${n === 1 ? '' : 'S'}`;
 
-/** What a change of stats means in play (s = the change, after = the tank's stats with the part fitted). */
-function effectText(part: PartDef, s: Required<PartStats>, after: Required<PartStats>): string {
+/** The gain and loss to show when two parts have the same stats but different perks. */
+const PERKS: Record<string, [string, string]> = {
+  'tow-diesel': ['PULLS IN SALVAGE', 'LOSES SALVAGE PULL'],
+  'rescue-skin': ['GETS +1 ARMOUR PER KIT', 'LOSES THE KIT BONUS'],
+  'ice-tracks': ['STOPS ON ICE', 'SLIDES ON ICE AGAIN'],
+};
+
+function perkChange(before?: string, after?: string): string {
+  if (before === after) return '';
+  return PERKS[after ?? '']?.[0] ?? PERKS[before ?? '']?.[1] ?? '';
+}
+
+function effectText(part: PartDef, s: Required<PartStats>, after: Required<PartStats>, before?: string): string {
+  if (part.jammer) return `${part.jammer.burst}S BURST / ${part.jammer.cooldown}S RECHARGE`;
   // firepower is the one with a rule behind it: say that alone
   if (s.firepower) return s.firepower > 0 ? (after.firepower >= 2 ? 'SHELLS GO THROUGH STEEL WALLS' : 'MORE DAMAGE TO ARMOURED TANKS') : after.firepower < 2 ? 'SHELLS STOP BREAKING STEEL' : 'WEAKER SHELLS';
   const out: string[] = [];
@@ -453,16 +467,17 @@ function effectText(part: PartDef, s: Required<PartStats>, after: Required<PartS
   if (s.speed) out.push(`MOVES ${Math.abs(s.speed) * 8}% ${s.speed > 0 ? 'FASTER' : 'SLOWER'}`);
   if (s.reload) out.push(`RELOADS ${Math.abs(s.reload) * 10}% ${s.reload > 0 ? 'FASTER' : 'SLOWER'}`);
   if (out.length) return out.join(' · ');
-  if (!Object.keys(part.stats).length) return part.slot === 'jammer' ? 'NO EFFECT UNTIL ENEMY DRONES ARRIVE' : part.slot === 'plough' ? 'NO EFFECT UNTIL MINEFIELDS ARRIVE' : 'NO CHANGE TO THE NUMBERS';
-  return 'SAME AS WHAT IS FITTED NOW';
+  return perkChange(before, part.id) || 'SAME AS WHAT IS FITTED NOW';
 }
 
 /** One sentence for a change of loadout: "HITS HARDER AND PUNCHES THROUGH STEEL, BUT RELOADS A LITTLE SLOWER." */
-function changeText(a: Required<PartStats>, b: Required<PartStats>): string {
+function changeText(a: Required<PartStats>, b: Required<PartStats>, before?: string, after?: string): string {
   const d = statDiff(a, b);
   const how = (n: number) => (Math.abs(n) === 1 ? 'A LITTLE ' : Math.abs(n) >= 3 ? 'MUCH ' : '');
   const gains: string[] = [];
   const losses: string[] = [];
+  const perk = perkChange(before, after);
+  if (perk) (after && PERKS[after] ? gains : losses).push(perk);
   if (d.firepower > 0) gains.push(a.firepower < 2 && b.firepower >= 2 ? 'HITS HARDER AND PUNCHES THROUGH STEEL' : 'HITS HARDER');
   if (d.firepower < 0) losses.push(a.firepower >= 2 && b.firepower < 2 ? 'HITS SOFTER AND STOPS BREAKING STEEL' : 'HITS SOFTER');
   if (d.armour) (d.armour > 0 ? gains : losses).push(`TAKES ${Math.abs(d.armour)} ${d.armour > 0 ? 'MORE' : 'FEWER'} HIT${Math.abs(d.armour) === 1 ? '' : 'S'}`);
@@ -568,7 +583,8 @@ class Camp {
       if (!g) { g = { id, n: 0, part }; m.set(id, g); out.push(g); }
       g.n++;
     }
-    return out;
+    // Keep newly available designs at the front after a region clear.
+    return out.sort((a, b) => (b.part.from ?? 1) - (a.part.from ?? 1));
   }
 
   private parsePick(key: string): Pick | null {
@@ -968,7 +984,7 @@ class Camp {
     const hints = `<div class="gx-hints">${hintList.map(([keys, label, act]) => `<span ${act ? `data-act="${act}"` : ''}>${keys.map((k) => this.kc(k)).join('')}${T(label, 2)}</span>`).join('')}</div>`;
 
     const body = this.tab === 0 ? this.garage(tall) : this.tab === 1 ? this.crewTab(tall) : this.mapTab(tall);
-    root.innerHTML = `<div class="gx-scan"></div><div class="gx-page" style="${tall ? '' : `position:absolute;inset:0;display:flex;flex-direction:column;gap:${this.px(8)};padding:${this.px(8)} ${this.px(8)} ${this.px(6)}`}">
+    root.innerHTML = `<div class="gx-scan"></div><div class="gx-page" style="${tall ? '' : `position:absolute;inset:0;display:flex;flex-direction:column;gap:${this.px(u === 2 ? 6 : 8)};padding:${this.px(8)} ${this.px(8)} ${this.px(6)}`}">
       ${header}${body}<div style="display:flex;justify-content:center;margin-top:-${this.px(2)}">${hints}</div></div>`;
     if (this.tab === 0) this.drawLeads();
     // crew cards that still don't fit (small windows) drop their quip; the selected one keeps a T TALK line
@@ -1112,7 +1128,7 @@ class Camp {
       const name = part ? T(part.name, u, 'c-ink') : stock ? T(stock[0], u, 'c-ink') : T('EMPTY', u, 'c-mute');
       const lines = part ? statLines(part.stats) : [];
       const sub = part
-        ? lines.length ? `<div class="gx-para" style="column-gap:8px;row-gap:${this.px(1)}">${lines.map((l) => T(l.text, 2, l.gain ? 'c-green' : 'c-red')).join('')}</div>` : T(FUTURE[s] ?? '', 2, 'c-mute')
+        ? lines.length ? `<div class="gx-para" style="column-gap:8px;row-gap:${this.px(1)}">${lines.map((l) => T(l.text, 2, l.gain ? 'c-green' : 'c-red')).join('')}</div>` : T(jamControl(this.p), 2, 'c-gold')
         : stock ? T('STOCK', 2, 'c-mute') : T('LOOT A WRECK', 2, 'c-mute');
       return `<div class="gx-slot ${sel ? 'sel' : ''} ${part || stock ? '' : 'empty'} ${f ? 'gx-f' : ''}" data-f="s:${s}" data-slot="${s}">${box}
         <div class="gx-col txt" style="gap:${this.px(2)}">${T(SLOT_NAME[s], 2, sel ? 'c-gold' : 'c-dim')}${name}${sub}</div>${this.cursor(f)}</div>`;
@@ -1146,11 +1162,11 @@ class Camp {
       sumText = CRAFT_INFO[k][1](this.craftCost(k), this.patchArmour());
     } else if (pick?.kind === 'bin') {
       sumTitle = `FITTING THE ${pick.g.part.name}`;
-      sumText = changeText(curS, prevS);
+      sumText = pick.g.part.jammer ? 'BLOCK NEARBY DRONES WITH A TIMED BURST.' : changeText(curS, prevS, L[pick.g.part.slot], pick.g.part.id);
       showLegend = true;
     } else if (pick?.kind === 'slot' && pick.part) {
       sumTitle = `TAKING OFF THE ${pick.part.name}`;
-      sumText = changeText(curS, prevS);
+      sumText = pick.part.jammer ? 'LOSE THE ANTI-DRONE BURST.' : changeText(curS, prevS, pick.part.id);
       showLegend = true;
     } else if (pick?.kind === 'slot') {
       const spare = groups.filter((g) => g.part.slot === pick.slot).reduce((a, g) => a + g.n, 0);
@@ -1160,7 +1176,7 @@ class Camp {
       sumTitle = `${NAMES[this.p]}'S LOADOUT`;
       sumText = 'PICK A PART IN THE BIN TO SEE WHAT IT CHANGES.';
     }
-    const summary = `<div class="gx-col" style="gap:${this.px(3)}">${P(sumTitle, 2, 'c-gold')}${P(sumText, 2, 'c-dim')}${showLegend ? legend : ''}</div>`;
+    const summary = `<div class="gx-col" style="gap:${this.px(u === 2 ? 1 : 3)}">${P(sumTitle, 2, 'c-gold')}${P(sumText, 2, 'c-dim')}${showLegend ? legend : ''}</div>`;
 
     const doll = `<div class="gx-plate riv" style="display:flex;flex-direction:column">
       ${this.hdr(`<span class="gx-row">${tag(this.p)}${T(NAMES[this.p], u, 'c-ink')}<span class="gx-row" style="gap:${u}px">${chev}</span></span>`, dollRight)}
@@ -1173,7 +1189,9 @@ class Camp {
         <div class="gx-col" style="gap:${this.px(4)}">${bars}</div>${summary}</div></div>`;
 
     // ----- parts bin + the selected part -----
-    const cells = Math.max(18, Math.ceil(groups.length / 6) * 6);
+    const compact = groups.length > 18;
+    const cols = compact ? 9 : 6;
+    const cells = cols * Math.max(3, Math.ceil(groups.length / cols));
     let tiles = '';
     for (let i = 0; i < cells; i++) {
       const g = groups[i];
@@ -1186,9 +1204,9 @@ class Camp {
     const detail = this.detail(pick, curS);
     const bin = `<div class="gx-plate riv" style="display:flex;flex-direction:column">
       ${this.hdr(T('PARTS BIN', 2, 'c-gold'), T(plural(run.bin.length, 'PART'), 2, 'c-dim'))}
-      <div style="display:grid;grid-template-columns:repeat(6, ${this.px(26)});gap:${this.px(4)};justify-content:center">${tiles}</div>
+      <div class="${compact ? 'gx-compact' : ''}" style="display:grid;grid-template-columns:repeat(${cols}, ${this.px(compact ? 19 : 26)});gap:${this.px(compact ? 3 : 4)};justify-content:center">${tiles}</div>
       <div class="gx-sep"></div>
-      <div class="gx-col" style="gap:${this.px(4)};flex:1">${detail}</div></div>`;
+      <div class="gx-col" style="gap:${this.px(u === 2 ? 2 : 4)};flex:1">${detail}</div></div>`;
 
     // ----- repair, craft, mechanic -----
     const max = this.maxArm(this.p);
@@ -1238,7 +1256,7 @@ class Camp {
     const u = this.u;
     const L = this.L;
     const tags = (slot: Slot, captured?: boolean, fitted?: boolean) => `<span class="gx-row" style="gap:${this.px(2)}">
-      <span class="gx-tag steel">${T(SLOT_NAME[slot], 2)}</span>${captured ? `<span class="gx-tag">${T('CAPTURED', 2)}</span>` : ''}${fitted ? `<span class="gx-tag p2">${T('FITTED', 2)}</span>` : ''}</span>`;
+      <span class="gx-tag steel">${T(slot === 'jammer' ? 'JAMMER' : slot === 'plough' ? 'PLOUGH' : SLOT_NAME[slot], 2)}</span>${captured ? `<span class="gx-tag">${T('CAPTURED', 2)}</span>` : ''}${fitted ? `<span class="gx-tag p2">${T('FITTED', 2)}</span>` : ''}</span>`;
     const titleRow = (name: string, tagHtml: string) => `<div class="gx-row" style="justify-content:space-between;flex-wrap:wrap;row-gap:${this.px(3)}">${T(name, u + 1, 'c-gold')}${tagHtml}</div>`;
     const statRow = (st: PartStats, none: string) => {
       const ls = statLines(st);
@@ -1255,11 +1273,11 @@ class Camp {
       const oldId = L[p.slot];
       const old = oldId ? partById(oldId) : undefined;
       const after = loadoutStats({ ...L, [p.slot]: p.id });
-      const replaces = old ? old.name : STOCK[p.slot] ? `${STOCK[p.slot]![0]} (STOCK)` : 'NOTHING: THE SLOT IS EMPTY';
+      const replaces = old ? old.name : STOCK[p.slot] ? `${STOCK[p.slot]![0]} (STOCK)` : 'EMPTY SLOT';
       const diff = statDiff(old?.stats ?? {}, p.stats);
       return `${titleRow(p.name, tags(p.slot, p.captured))}
-        ${statRow(diff, old ? 'SAME NUMBERS' : 'NO STATS')}
-        ${P(effectText(p, diff, after), 2, 'c-ink')}${P(p.desc, 2, 'c-dim')}
+        ${statRow(diff, p.jammer ? jamControl(this.p) : perkChange(oldId, p.id) ? 'SPECIAL EFFECT' : 'SAME NUMBERS')}
+        ${P(effectText(p, diff, after, oldId), 2, 'c-ink')}${P(p.desc, 2, 'c-dim')}
         <div class="gx-row" style="gap:${this.px(3)}">${T('REPLACES', 2, 'c-mute')}${this.icon(p.slot, old || STOCK[p.slot] ? undefined : GREY)}${T(replaces, 2, 'c-dim')}</div>
         <div class="gx-sp"></div>${buttons('FIT', p.scrap)}`;
     }
@@ -1267,16 +1285,16 @@ class Camp {
     if (pick.part) {
       const p = pick.part;
       return `${titleRow(p.name, tags(s, p.captured, true))}
-        ${statRow(p.stats, 'NO STATS YET')}
+        ${statRow(p.stats, p.jammer ? jamControl(this.p) : 'NO STAT CHANGE')}
         ${P(effectText(p, statDiff({}, p.stats), curS), 2, 'c-ink')}${P(p.desc, 2, 'c-dim')}
-        <div class="gx-row" style="gap:${this.px(3)}">${T('ON', 2, 'c-mute')}${T(NAMES[this.p], 2, 'c-dim')}${T('· TAKE IT OFF TO KEEP IT IN THE BIN', 2, 'c-mute')}</div>
+        <div class="gx-row" style="gap:${this.px(3)}">${T('ON', 2, 'c-mute')}${T(NAMES[this.p], 2, 'c-dim')}${T('· REMOVE TO RETURN TO BIN', 2, 'c-mute')}</div>
         <div class="gx-sp"></div>${buttons('TAKE OFF', p.scrap)}`;
     }
     const spare = this.groups().some((g) => g.part.slot === s);
     const stock = STOCK[s];
     return `${titleRow(stock ? stock[0] : 'EMPTY SLOT', tags(s))}
       ${T(stock ? 'STOCK PART' : 'NOTHING FITTED', u, 'c-dim')}
-      ${P(stock ? stock[1] : s === 'jammer' ? 'A JAMMER WILL KEEP ENEMY DRONES OFF YOUR BACK ONCE THEY SHOW UP.' : 'A PLOUGH WILL CLEAR MINES IN FRONT OF THE TANK ONCE THEY SHOW UP.', 2, 'c-dim')}
+      ${P(stock ? stock[1] : s === 'jammer' ? 'ACTIVATE A FITTED JAMMER TO BREAK THE LINK TO NEARBY DRONES.' : 'A PLOUGH CLEARS MINES IN FRONT OF THE TANK BUT SLOWS IT DOWN.', 2, 'c-dim')}
       <div class="gx-sp"></div>${buttons(spare ? 'PICK ONE' : 'NONE SPARE', null, spare)}`;
   }
 

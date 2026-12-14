@@ -7,6 +7,7 @@ import { babusyaRGBA } from './art/campaign-tanks'; // campaign looks: the playe
 import type { Atlas } from './art/atlas';
 import { BRICK, ICE, RAIL, ROAD, STEEL, TREES, WATER } from './game/constants';
 import type { Camera } from './game/camera';
+import { ABIL as RULES } from './game/abilities';
 import { PATCH_COOLDOWN, type RadioMsg, type Tank, type TownState, type World } from './game/world';
 
 type TextFn = (text: string, s: number, cls?: string) => string;
@@ -608,6 +609,7 @@ export class CampaignHud {
           <div class="cp-row" style="gap:${this.px(3)};${rev}"><span class="cp-tag ${i ? 'p2' : ''}">${T(i ? 'IIP' : 'IP', sm)}</span>${T(NAMES[i], md, 'c-ink')}<span class="cp-row" style="gap:${u}px">${chev}</span><span data-k="lives${i}"></span></div>
           <div class="cp-row" style="gap:${this.px(3)};${rev}">${words ? T('ARMOUR', sm, 'c-dim') : ''}<span data-k="arm${i}"></span><span data-k="armN${i}" style="display:inline-flex;justify-content:${mirror ? 'flex-start' : 'flex-end'}"></span></div>
           <div class="cp-row" style="gap:${this.px(3)};${rev}">${words ? T('VET', sm, 'c-dim') : ''}${this.segs(12, 3, 2, 'blue', `xp${i}`)}</div>
+          <span data-k="jam${i}" class="gone"></span>
         </div></div>`;
     };
     const labels = !(two && u < 3);
@@ -618,7 +620,9 @@ export class CampaignHud {
         k === 3 ? [0, 1].slice(0, two ? 2 : 1).map((p) => `<span class="cp-cd${two ? ` half p${p}` : ''}" data-k="cd${p}" style="display:none"></span>`).join('') : ''
       }<span class="cnt cp-ol" data-k="cnt${k}"></span></div>
       ${labels ? `<span data-k="lab${k}"></span>` : ''}</div>`;
-    const abilities = `<div class="cp-row" style="gap:${this.px(two ? 6 : 5)};align-items:flex-start;padding-top:${u}px">${ABIL.map(btn).join('')}</div>`;
+    const abilities = `<div class="cp-col" style="align-items:center;gap:${this.px(2)}">
+      <div class="cp-row" style="gap:${this.px(two ? 6 : 5)};align-items:flex-start;padding-top:${u}px">${ABIL.map(btn).join('')}</div>
+      <span data-k="squads" class="gone"></span></div>`;
     const cluster = `<div class="cp-plate glass cp-row" style="gap:${this.px(5)};padding:${this.px(3)} ${this.px(4)}">
       ${card(0)}<i class="cp-vsep"></i>${abilities}${two ? `<i class="cp-vsep"></i>${card(1)}` : ''}</div>`;
     const radio = `<div class="cp-plate glass" style="width:${Math.max(112 * u, 300)}px;padding:${this.px(3)}">
@@ -699,6 +703,9 @@ export class CampaignHud {
     Object.assign(E.rd.style, { right: `${M}px`, bottom: `${M}px` });
     const cl = E.cl;
     cl.style.bottom = `${M}px`;
+    // Keep the two status cards and ability counts on screen on narrow co-op displays.
+    cl.classList.remove('compact');
+    if (w.nPlayers === 2 && cl.offsetWidth > W - 2 * M) cl.classList.add('compact');
     const cw = cl.offsetWidth;
     const cx = Math.round((W - cw) / 2);
     cl.style.left = `${cx}px`;
@@ -900,6 +907,18 @@ export class CampaignHud {
     const ps = w.ps[i];
     const out = !t || !t.alive;
     this.cls(E[`card${i}`], 'cp-out', out);
+    const jam = E[`jam${i}`];
+    const equipped = t ? !!t.fitted.jammer : !jam.classList.contains('gone');
+    if (equipped === jam.classList.contains('gone')) this.placeKey = '';
+    this.cls(jam, 'gone', !equipped);
+    if (equipped) {
+      const live = Math.ceil(((t?.jamUntil ?? 0) - w.frame) / 60);
+      const wait = Math.ceil((w.tricks?.jamWait(i) ?? 0) / 60);
+      const state = live > 0 ? `ON ${live}S` : wait ? `IN ${wait}S` : 'READY';
+      const label = `${i ? '6' : '5'}/LT JAM ${state}`;
+      if (jam.dataset.t?.split('|')[0].length !== label.length) this.placeKey = '';
+      this.setT(jam, label, 2, live > 0 ? 'c-green' : wait ? 'c-dim' : 'c-gold');
+    }
     const tank = E[`tank${i}`] as HTMLImageElement;
     // campaign looks: the card shows BABUSYA / DIDO with the parts fitted (src/art/campaign-tanks.ts)
     const tk = t ? `${JSON.stringify(t.fitted)}|${t.vet}` : tank.dataset.v ?? '';
@@ -961,11 +980,16 @@ export class CampaignHud {
     }
     // the slot greys while no player who is on the field can patch yet
     const cooling = wipe.length > 0 && wipe.every((h, p) => h > 0 || !w.players[p]) && wipe.some((h) => h > 0);
+    const slots = w.abil?.freeSquads ?? 0;
+    const ambush = !!w.abil?.unlocked(1);
+    if (ambush === E.squads.classList.contains('gone')) this.placeKey = '';
+    this.cls(E.squads, 'gone', !ambush);
+    if (ambush) this.setT(E.squads, `AMBUSH ${slots}/${RULES.maxSquads} FREE`, 2, slots ? 'c-gold' : 'c-red');
     for (let k = 0; k < 4; k++) {
       const n = w.charges[k] ?? 0;
       const patchCost = k === 3 && n <= 0 && w.scrap >= PATCH_COST;
       const wait = k === 3 && cooling && !two;
-      const ready = (n > 0 || patchCost) && !(k === 3 && cooling);
+      const ready = (n > 0 || patchCost) && !(k === 3 && cooling) && (k !== 1 || (ambush && slots > 0));
       const st = `${n}|${patchCost}|${ready}|${wait ? waitS : ''}`;
       const ab = E[`ab${k}`];
       if (ab.dataset.s === st) continue;

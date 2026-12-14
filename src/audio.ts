@@ -9,6 +9,11 @@ const SFX_TRIM = 1.68;
 const LIM_PRE = 0.76;
 const rnd = Math.random;
 const mtof = (m: number) => 440 * Math.pow(2, (m - 69) / 12);
+// Max simultaneous instances and conservative release times (seconds) for dense game effects.
+const VOICE_LIMIT: Record<string, [number, number]> = {
+  explode: [9, 1.7], bigexplode: [6, 2.9], shieldbreak: [2, 0.65], 'boss-part': [4, 1.6],
+  eshoot: [12, 0.65], brick: [8, 0.5], steel: [8, 0.5], thud: [8, 0.5], 'trick-drone': [8, 0.5],
+};
 
 /** 'play' = arcade stages; 'region' = a campaign region's own theme (setRegionMusic) */
 export type MusicMode = 'off' | 'menu' | 'play' | 'calm' | 'boss' | 'region';
@@ -25,6 +30,8 @@ export class Sound {
   private sfx!: GainNode;
   private mus!: GainNode;
   private revIn!: GainNode;
+  private musicDuck!: GainNode;
+  private voices = new Map<string, number[]>();
   private white!: AudioBuffer;
   private brown!: AudioBuffer;
   private pink!: AudioBuffer;
@@ -33,7 +40,7 @@ export class Sound {
   private wantMusic: MusicMode = 'off';
   private wantTheme = 0;
   private wantFight = false;
-  private eng: { bus: GainNode; osc: GainNode; rum: GainNode; clat: GainNode; o1: OscillatorNode; o2: OscillatorNode; lfo: OscillatorNode } | null = null;
+  private eng: { bus: GainNode; osc: GainNode; rum: GainNode; clat: GainNode; o1: OscillatorNode; o2: OscillatorNode; harmonic: OscillatorNode; lfo: OscillatorNode } | null = null;
   private amb: { rain: GainNode; wind: GainNode; drops: GainNode[] } | null = null;
   private wantAmb = 'none';
   private ambOn = '';
@@ -42,24 +49,35 @@ export class Sound {
   private rainTimer: number | null = null;
   private duckEnd = 0;
   private duckAmt = 1;
-  /** boss-charge: beeps of one warning so far, and when the last one sounded (it rises over the warning) */
-  private chargeN = 0;
-  private chargeT = -1;
+  private padDown = false;
 
-  constructor(muted: boolean) {
+  constructor(muted: boolean, offline = false) {
     this.muted = muted;
+    if (offline) return;
     const unlock = () => this.init();
     window.addEventListener('keydown', unlock);
     window.addEventListener('pointerdown', unlock);
+    document.addEventListener('visibilitychange', () => {
+      const ctx = this.ctx;
+      if (!ctx || ctx.state === 'closed') return;
+      void (document.hidden ? ctx.suspend() : ctx.resume()).catch(() => {});
+    });
+  }
+
+  /** Retry on a new press if the browser requires another activation. */
+  gamepad(pressed: boolean): void {
+    if (pressed && !this.padDown && this.ctx?.state !== 'running') this.init();
+    this.padDown = pressed;
   }
 
   init(): void {
     if (this.ctx) {
-      if (this.ctx.state === 'suspended') void this.ctx.resume();
+      if (this.ctx.state === 'suspended') void this.ctx.resume().catch(() => {});
       return;
     }
     try {
       this.ctx = new AudioContext({ latencyHint: 'interactive' });
+      if (this.ctx.state === 'suspended') void this.ctx.resume().catch(() => {});
       this.build(this.ctx);
       this.setRegionMusic(this.wantTheme, this.wantFight);
       this.setMusic(this.wantMusic);
@@ -102,13 +120,22 @@ export class Sound {
     this.sfx.connect(sfxTrim).connect(this.master);
     this.mus = c.createGain();
     this.mus.gain.value = this.musicVol * 0.55;
-    this.mus.connect(comp);
-    const rev = c.createConvolver();
-    rev.buffer = this.impulse(2.4);
-    this.revIn = c.createGain();
-    const revOut = c.createGain();
-    revOut.gain.value = 0.42 * SFX_TRIM; // effects and music both send here, and both used to pass the compressor
-    this.revIn.connect(rev).connect(revOut).connect(this.master);
+    this.musicDuck = c.createGain();
+    this.mus.connect(this.musicDuck).connect(comp);
+    // Independent rooms, shared impulse. Mix each return into its own channel before
+    // the final fader so a mute or duck affects even tails already in flight.
+    const impulse = this.impulse(2.4);
+    const room = (out: GainNode) => {
+      const send = c.createGain();
+      const rev = c.createConvolver();
+      rev.buffer = impulse;
+      const wet = c.createGain();
+      wet.gain.value = 0.42;
+      send.connect(rev).connect(wet).connect(out);
+      return send;
+    };
+    this.revIn = room(this.sfx);
+    const musicRoom = room(this.mus);
     this.white = this.noiseBuf(false);
     this.brown = this.noiseBuf(true);
     this.pink = this.pinkBuf();
@@ -118,7 +145,7 @@ export class Sound {
       const x = (i / (n - 1)) * 2 - 1;
       this.curve[i] = Math.tanh(x * 2.2) / Math.tanh(2.2);
     }
-    this.music = new Music(this, c, this.mus, this.revIn);
+    this.music = new Music(this, c, this.mus, musicRoom);
   }
 
   private impulse(sec: number): AudioBuffer {
@@ -195,9 +222,18 @@ export class Sound {
   setVolumes(sfx: number, music: number): void {
     this.sfxVol = sfx;
     this.musicVol = music;
-    if (!this.ctx) return;
-    this.sfx.gain.setTargetAtTime(sfx, this.ctx.currentTime, 0.05);
-    this.mus.gain.setTargetAtTime(music * 0.55, this.ctx.currentTime, 0.05);
+    if (!this.c) return;
+    const t = this.c.currentTime;
+    for (const [gain, value] of [[this.sfx.gain, sfx], [this.mus.gain, music * 0.55]] as const) {
+      if (gain.cancelAndHoldAtTime) gain.cancelAndHoldAtTime(t);
+      else {
+        // Anchor the new ramp at the current level even if the last change was minutes ago.
+        const current = gain.value;
+        gain.cancelScheduledValues(t);
+        gain.setValueAtTime(current, t);
+      }
+      gain.linearRampToValueAtTime(value, t + 0.025);
+    }
   }
 
   setMusic(m: MusicMode): void {
@@ -300,23 +336,36 @@ export class Sound {
     }
   }
 
-  duck(amount: number, dur: number): void {
-    if (!this.ctx) return;
+  duck(amount: number, dur: number, volume: number): void {
+    if (!this.c) return;
     const t = this.c.currentTime;
+    const weight = Math.min(1, Math.max(0, volume * this.sfxVol / 0.8));
+    if (!weight) return;
+    amount = 1 - (1 - amount) * weight;
+    dur *= weight;
     // a light duck (the player's gun) never cuts short a deeper one still holding (an explosion)
     if (t < this.duckEnd && amount > this.duckAmt) return;
     this.duckEnd = t + dur;
     this.duckAmt = amount;
-    const base = this.musicVol * 0.55;
-    this.mus.gain.cancelScheduledValues(t);
-    this.mus.gain.setTargetAtTime(base * amount, t, 0.02);
-    this.mus.gain.setTargetAtTime(base, t + dur, 0.35);
+    const gain = this.musicDuck.gain;
+    if (gain.cancelAndHoldAtTime) gain.cancelAndHoldAtTime(t);
+    else gain.cancelScheduledValues(t);
+    gain.setTargetAtTime(amount, t, 0.02);
+    gain.setTargetAtTime(1, t + dur, 0.35);
   }
 
   // ---------- sounds ----------
-  play(name: string, x = FIELD / 2, v = 1, delay = 0): void {
-    if (!this.c || (this.muted && this.ctx)) return;
+  play(name: string, x = FIELD / 2, v = 1, delay = 0, pitchStep = 0): void {
+    // Don't queue a backlog of effects if a browser needs a click before it accepts pad audio.
+    if (!this.c || !this.sfxVol || (this.ctx && (this.muted || this.ctx.state === 'suspended'))) return;
     const t = this.c.currentTime + 0.004 + delay;
+    const limit = VOICE_LIMIT[name];
+    if (limit) {
+      const active = (this.voices.get(name) ?? []).filter(end => end > t);
+      if (active.length >= limit[0]) return;
+      active.push(t + limit[1]);
+      this.voices.set(name, active);
+    }
     switch (name) {
       case 'shoot': {
         // every shot a little different: pitch +/-4%, crack level +/-15%
@@ -332,7 +381,7 @@ export class Sound {
         this.nz(o, t, 0.11, 1.8 * k, 'bandpass', 1300 * p, 900 * p, 1.4, 0.0008);
         this.nz(o, t + 0.01, 0.42, 0.16, 'lowpass', 1000, 120, 0.7, 0.01, true);
         this.osc(o, t + 0.075, 'square', 2100 * p, 2000 * p, 0.025, 0.025);
-        this.duck(0.8, 0.12);
+        this.duck(0.8, 0.12, v);
         break;
       }
       case 'eshoot': {
@@ -395,7 +444,7 @@ export class Sound {
         this.nz(o, t, 0.7, 2.0, 'bandpass', 1000, 300, 0.8, 0.001);
         this.nz(o, t + 0.02, 0.5, 1.3, 'bandpass', 600, 350, 1.2, 0.01);
         this.nz(o, t + 0.06, 0.9, 0.9, 'bandpass', 1500, 450, 0.6, 0.06);
-        this.duck(0.55, 0.5);
+        this.duck(0.55, 0.5, v);
         break;
       }
       case 'bigexplode': {
@@ -407,7 +456,7 @@ export class Sound {
         this.nz(o, t, 1.0, 2.0, 'bandpass', 900, 260, 0.7, 0.001);
         this.nz(o, t + 0.03, 0.7, 1.3, 'bandpass', 550, 330, 1.2, 0.01);
         this.nz(o, t + 0.1, 1.5, 1.0, 'bandpass', 1300, 400, 0.6, 0.1);
-        this.duck(0.35, 1.2);
+        this.duck(0.35, 1.2, v);
         break;
       }
       case 'powerup': {
@@ -421,13 +470,13 @@ export class Sound {
       }
       case 'pickup':
       case 'grenade': {
-        const o = this.bus(x, 1.2 * v, 0.5);
-        this.nz(o, t, 0.36, 0.22, 'bandpass', 300, 5200, 1.6, 0.18);
+        const o = this.bus(x, (name === 'grenade' ? 0.64 : 1.2) * v, 0.5);
+        this.nz(o, t, 0.36, 0.22, 'bandpass', name === 'grenade' ? 1050 : 300, 5200, 1.6, 0.18);
         const minor = name === 'grenade';
         this.chord(o, t + 0.05, minor ? [220, 261.6, 329.6] : [440, 554.4, 659.3], 0.6, 0.05, 900, 6000);
         this.osc(o, t + 0.12, 'sine', 2637, 2637, 0.08, 0.25);
         this.osc(o, t + 0.18, 'sine', 3520, 3520, 0.06, 0.3);
-        if (minor) this.osc(this.shaper(o), t, 'sine', 70, 28, 0.8, 0.9, 0.005, 0.7);
+        if (minor) this.osc(this.shaper(o), t + 0.025, 'sine', 70, 28, 0.63, 0.8, 0.025, 0.55);
         break;
       }
       case 'emp': {
@@ -444,7 +493,7 @@ export class Sound {
         this.osc(o, t, 'sine', 1900, 55, 0.28, 0.85, 0.005, 0.8);
         this.nz(o, t, 0.6, 0.22, 'bandpass', 6000, 1500, 1.2);
         this.osc(this.shaper(o), t, 'sine', 50, 40, 0.6, 0.7);
-        this.duck(0.5, 0.6);
+        this.duck(0.5, 0.6, v);
         break;
       }
       case 'shieldbreak': {
@@ -466,19 +515,19 @@ export class Sound {
         break;
       }
       case 'ui-move': {
-        const o = this.bus(FIELD / 2, 0.45 * v, 0.12);
+        const o = this.bus(FIELD / 2, 1.15 * v, 0.12);
         this.osc(o, t, 'sine', 1250, 1250, 0.12, 0.05, 0.002);
         this.osc(o, t, 'sine', 2500, 2500, 0.03, 0.03, 0.002);
         break;
       }
       case 'ui-ok': {
-        const o = this.bus(FIELD / 2, 0.5 * v, 0.3);
+        const o = this.bus(FIELD / 2, 1.25 * v, 0.3);
         this.osc(o, t, 'sine', 880, 880, 0.14, 0.14);
         this.osc(o, t + 0.06, 'sine', 1320, 1320, 0.14, 0.22);
         break;
       }
       case 'ui-back': {
-        const o = this.bus(FIELD / 2, 0.45 * v, 0.2);
+        const o = this.bus(FIELD / 2, 1.15 * v, 0.2);
         this.osc(o, t, 'sine', 990, 620, 0.14, 0.16);
         break;
       }
@@ -489,7 +538,7 @@ export class Sound {
         break;
       }
       case 'start': {
-        const o = this.bus(FIELD / 2, 0.8 * v, 0.6);
+        const o = this.bus(FIELD / 2, 0.46 * v, 0.6);
         this.nz(o, t, 1.1, 0.22, 'bandpass', 180, 6500, 2, 1.0);
         const hit = t + 1.05;
         this.osc(this.shaper(o), hit, 'sine', 75, 26, 0.9, 1.4, 0.003, 1.0);
@@ -518,7 +567,7 @@ export class Sound {
         break;
       }
       case 'tick': {
-        const o = this.bus(FIELD / 2, 0.4 * v, 0.1);
+        const o = this.bus(FIELD / 2, 1.05 * v, 0.1);
         this.osc(o, t, 'sine', 1700, 1700, 0.1, 0.04);
         break;
       }
@@ -527,11 +576,9 @@ export class Sound {
         // is one beep a whole tone higher than the last plus a slice of a whine that keeps rising, so the whole
         // warning climbs for as long as it lasts and stops when the gun fires
         const c = this.c;
-        const now = c.currentTime + delay;
-        if (now - this.chargeT > 0.45) this.chargeN = 0;
-        this.chargeT = now;
-        const n = Math.min(this.chargeN++, 7);
-        const o = this.bus(x, 1.35 * v, 0.25);
+        // Elapsed warning ticks travel with the event, independent of other warnings and distance.
+        const n = Math.min(pitchStep, 7);
+        const o = this.bus(x, 2.9 * v, 0.25);
         // the whine: two detuned saws, darkened, a 0.34 s slice that overlaps the next one
         const fw = (k: number) => 300 * Math.pow(2, k * 0.2);
         const env = c.createGain();
@@ -564,8 +611,8 @@ export class Sound {
         bf.Q.value = 0.6;
         bf.connect(o);
         const fb = 988 * Math.pow(2, (n * 2) / 12);
-        this.osc(bf, t, 'triangle', fb, fb, 0.13, 0.065, 0.005);
-        this.osc(o, t, 'sine', fb, fb, 0.06, 0.07, 0.005);
+        this.osc(bf, t + 0.006, 'triangle', fb, fb, 0.13, 0.065, 0.008);
+        this.osc(o, t + 0.006, 'sine', fb, fb, 0.06, 0.07, 0.008);
         break;
       }
       case 'boss-cannon': {
@@ -577,7 +624,7 @@ export class Sound {
         this.osc(o, t, 'triangle', 240, 60, 0.3, 0.16);
         this.nz(o, t, 0.6, 1.5, 'bandpass', 900, 240, 0.8, 0.002);
         this.nz(o, t + 0.01, 0.65, 0.45, 'lowpass', 900, 90, 0.7, 0.01, true);
-        this.duck(0.7, 0.3);
+        this.duck(0.7, 0.3, v);
         break;
       }
       case 'boss-part': {
@@ -617,6 +664,7 @@ export class Sound {
         f.connect(o);
         for (const [t0, len] of [[0, 0.8], [1.0, 0.38]]) {
           const env = c.createGain();
+          env.gain.value = 0;
           env.gain.setValueAtTime(0.0001, t + t0);
           env.gain.exponentialRampToValueAtTime(0.16, t + t0 + 0.09);
           env.gain.setValueAtTime(0.16, t + t0 + len);
@@ -675,7 +723,7 @@ export class Sound {
         this.bell(o, t, 235, ratios, [0.34, 0.26, 0.2, 0.12, 0.07], [0.55, 0.4, 0.32, 0.2, 0.12]);
         this.bell(o, t, 235 * 1.014, ratios.slice(0, 3), [0.2, 0.14, 0.1], [0.5, 0.35, 0.25]);
         this.nz(o, t, 0.05, 0.28, 'bandpass', 1800, 900, 1.2, 0.001);
-        this.duck(0.7, 0.35);
+        this.duck(0.7, 0.35, v);
         break;
       }
       case 'armour-low': {
@@ -688,12 +736,14 @@ export class Sound {
         for (let i = 0; i < 2; i++) {
           const tt = t + i * 0.19;
           const ob = this.c.createOscillator();
-          ob.type = 'square';
+          ob.type = 'sine';
           ob.frequency.value = 330;
           const g = this.c.createGain();
+          g.gain.value = 0;
           g.gain.setValueAtTime(0, tt);
-          g.gain.linearRampToValueAtTime(0.3, tt + 0.012);
-          g.gain.setValueAtTime(0.3, tt + 0.085);
+          g.gain.linearRampToValueAtTime(0.002, tt + 0.003);
+          g.gain.linearRampToValueAtTime(0.42, tt + 0.016);
+          g.gain.setValueAtTime(0.42, tt + 0.085);
           g.gain.linearRampToValueAtTime(0, tt + 0.11);
           ob.connect(g).connect(f);
           ob.start(tt);
@@ -739,6 +789,7 @@ export class Sound {
         const c = this.c;
         const dur = 2.5;
         const env = c.createGain();
+        env.gain.value = 0;
         env.gain.setValueAtTime(0.0001, t);
         env.gain.exponentialRampToValueAtTime(1, t + 1.05);
         env.gain.exponentialRampToValueAtTime(0.0001, t + dur);
@@ -827,7 +878,7 @@ export class Sound {
         break;
       }
       case 'capture-tick': {
-        const o = this.bus(x, 0.3 * v, 0.1);
+        const o = this.bus(x, 0.82 * v, 0.1);
         this.osc(o, t, 'sine', 1150, 1150, 0.1, 0.045, 0.003);
         this.osc(o, t, 'sine', 2300, 2300, 0.015, 0.03, 0.003);
         break;
@@ -839,6 +890,7 @@ export class Sound {
         const c = this.c;
         const o = this.bus(x, 0.32 * v, 0.12);
         const env = c.createGain();
+        env.gain.value = 0;
         env.gain.setValueAtTime(0.0001, t);
         env.gain.exponentialRampToValueAtTime(1, t + 0.1);
         env.gain.setValueAtTime(1, t + 0.3);
@@ -879,6 +931,7 @@ export class Sound {
         const c = this.c;
         const o = this.bus(x, 0.5 * v, 0.35);
         const env = c.createGain();
+        env.gain.value = 0;
         env.gain.setValueAtTime(0.0001, t);
         env.gain.exponentialRampToValueAtTime(0.5, t + 0.75);
         env.gain.exponentialRampToValueAtTime(0.0001, t + 0.92);
@@ -916,6 +969,7 @@ export class Sound {
         const c = this.c;
         const o = this.bus(x, 0.3 * v, 0.25);
         const env = c.createGain();
+        env.gain.value = 0;
         env.gain.setValueAtTime(0.0001, t);
         env.gain.exponentialRampToValueAtTime(0.7, t + 0.25);
         env.gain.setValueAtTime(0.7, t + 0.8);
@@ -958,11 +1012,12 @@ export class Sound {
           // the tear: a dense run of short crackles, thickest at the start, plus the first blast
           const n = Math.round(14 + near * 26);
           for (let i = 0; i < n; i++) {
-            const tt = t + Math.pow(rnd(), 1.7) * (0.25 + 0.35 * near);
-            this.nz(o, tt, 0.012 + rnd() * 0.03, (0.06 + rnd() * 0.2) * near, 'bandpass', 700 + rnd() * 2400, 260 + rnd() * 300, 0.9, 0.001);
+            const tt = t + 0.012 + Math.pow(rnd(), 1.7) * (0.25 + 0.35 * near);
+            this.nz(o, tt, 0.035 + rnd() * 0.04, (0.05 + rnd() * 0.11) * near, 'bandpass', 700 + rnd() * 1900, 350 + rnd() * 450, 0.9, 0.008);
           }
-          this.nz(o, t, 0.45, 0.4 * near, 'lowpass', 2600, 160, 0.7, 0.003, true);
-          this.osc(this.shaper(o), t, 'sine', 85, 30, 0.75 * near, 1.1, 0.004, 0.7);
+          this.nz(o, t + 0.005, 0.45, 0.4 * near, 'lowpass', 2600, 160, 0.7, 0.009, true);
+          this.nz(o, t + 0.005, 1.65, 0.075 * near, 'bandpass', 1800, 580, 0.8, 0.015);
+          this.osc(this.shaper(o), t + 0.005, 'sine', 85, 30, 0.75 * near, 1.1, 0.012, 0.7);
           ts += 0.12;
         }
         const swells = 3 + Math.floor(rnd() * 3);
@@ -972,7 +1027,7 @@ export class Sound {
           this.rumble(o, ts, dur, (0.45 + rnd() * 0.35) * (1 - s * 0.14) * (0.8 + 0.2 * near), cutoff * (1 - s * 0.08));
           ts += 0.45 + rnd() * 0.9;
         }
-        this.duck(0.55, 2.0);
+        this.duck(0.55, 2.0, near);
         break;
       }
     }
@@ -982,6 +1037,7 @@ export class Sound {
   private rumble(out: AudioNode, t: number, dur: number, amp: number, cutoff: number): void {
     const c = this.c;
     const env = c.createGain();
+    env.gain.value = 0;
     const att = 0.25 + rnd() * 0.4;
     env.gain.setValueAtTime(0.0001, t);
     env.gain.exponentialRampToValueAtTime(amp, t + att);
@@ -1034,6 +1090,11 @@ export class Sound {
       o2.frequency.value = 38.6;
       o1.connect(lp);
       o2.connect(lp);
+      const harmonic = c.createOscillator();
+      harmonic.frequency.value = 190;
+      const body = c.createGain();
+      body.gain.value = 0.28;
+      harmonic.connect(body).connect(osc);
       lp.connect(osc).connect(bus);
       const rsrc = c.createBufferSource();
       rsrc.buffer = this.brown;
@@ -1062,8 +1123,8 @@ export class Sound {
       const clat = c.createGain();
       clat.gain.value = 0;
       csrc.connect(cbp).connect(am).connect(clat).connect(bus);
-      [o1, o2, rsrc, csrc, lfo].forEach((n) => n.start());
-      this.eng = { bus, osc, rum, clat, o1, o2, lfo };
+      [o1, o2, harmonic, rsrc, csrc, lfo].forEach((n) => n.start());
+      this.eng = { bus, osc, rum, clat, o1, o2, harmonic, lfo };
     }
     const e = this.eng;
     const t = c.currentTime;
@@ -1074,6 +1135,7 @@ export class Sound {
     e.o1.frequency.setTargetAtTime(mv ? 52 : 38, t, 0.25);
     e.o2.frequency.setTargetAtTime(mv ? 52.8 : 38.6, t, 0.25);
     e.lfo.frequency.setTargetAtTime(mv ? 14 : 8, t, 0.2);
+    e.harmonic.frequency.setTargetAtTime(mv ? 260 : 190, t, 0.25);
   }
 
   /** Weather bed: 'rain' | 'snow' | 'dust' | 'none'. */
@@ -1144,7 +1206,7 @@ export class Sound {
 
   /** Schedule drops a little ahead of time, fading in and out with the weather. */
   private pumpRain(): void {
-    if (!this.ctx || !this.amb) return;
+    if (!this.ctx || !this.amb || !this.sfxVol || document.hidden) return;
     const want = this.wantAmb === 'rain' && !this.muted ? 1 : 0;
     this.rainLevel += (want - this.rainLevel) * 0.03;
     const now = this.c.currentTime;
@@ -1270,7 +1332,7 @@ export class Sound {
     g.gain.value = 0; // silent before t too: a voice starting between samples otherwise leaks one sample at gain 1
     g.gain.setValueAtTime(0, t);
     for (let a = t; a < t + len - 0.001; a += trem) {
-      g.gain.linearRampToValueAtTime(pk, a + 0.004);
+      g.gain.linearRampToValueAtTime(pk, Math.min(a + 0.004, t + len));
       g.gain.exponentialRampToValueAtTime(pk * 0.4, Math.min(a + trem, t + len));
     }
     g.gain.exponentialRampToValueAtTime(0.0001, t + len + 0.07);
@@ -1330,13 +1392,13 @@ export class Sound {
     const secs = theme >= 0 ? (rbars * 240) / THEMES[theme].bpm + 2.5
       : what.startsWith('music-boss') ? 32 : what.startsWith('music') ? 10 : what === 'rain' || what.startsWith('thunder') ? 7 : 5;
     const oc = new OfflineAudioContext(2, Math.floor(44100 * secs), 44100);
-    const s = new Sound(false);
+    const s = new Sound(false, true);
     s.build(oc);
     if (theme >= 0) s.music!.renderRegion(theme, rbars, rm![2] === '-fight' ? [0, 99] : rm![2] === '-switch' ? [8.5, 14] : [99, 99]);
     else if (what.startsWith('music-boss')) s.music!.renderOffline('boss', 20, what === 'music-boss2' ? 16 : 0); // A, B, start of A2 (boss2: A2, B2, back to A)
     else if (what.startsWith('music')) s.music!.renderOffline(what === 'music-menu' ? 'menu' : 'play', 4);
     else if (what === 'rain') s.rainOffline(secs);
-    else if (what === 'boss-charge') for (let i = 0; i < 4; i++) s.play(what, FIELD / 2, 0.9, 0.8 + i * 0.25); // one 1 s warning
+    else if (what === 'boss-charge') for (let i = 0; i < 4; i++) s.play(what, FIELD / 2, 0.9, 0.8 + i * 0.25, i); // one 1 s warning
     else if (what === 'boss-part') s.play(what, FIELD / 2, 0.8, 0.8); // the bosses' volume
     else if (what === 'shoot-burst') for (let i = 0; i < 4; i++) s.play('shoot', FIELD / 2, 1, 0.8 + i * 0.6); // the player's fire rate
     else if (what === 'boss-gun') {
@@ -1561,7 +1623,7 @@ class Music {
     this.bus = c.createGain();
     this.bus.connect(out);
     this.delay = c.createDelay(1);
-    this.delay.delayTime.value = 0.4;
+    this.delay.delayTime.value = 0.36; // Fixed room echo: changing tempo must not retune notes already ringing.
     const fb = c.createGain();
     fb.gain.value = 0.35;
     const wet = c.createGain();
@@ -1651,8 +1713,6 @@ class Music {
   private setTempo(): void {
     const m = this.mode;
     this.bpm = m === 'boss' ? BOSS_BPM : m === 'play' ? 112 : m === 'region' ? THEMES[this.theme].bpm : 88;
-    if (this.c instanceof AudioContext) this.delay.delayTime.setTargetAtTime((60 / this.bpm / 4) * 3, this.c.currentTime, 0.05);
-    else this.delay.delayTime.value = (60 / this.bpm / 4) * 3;
   }
 
   private apply(m: MusicMode): void {
@@ -1682,7 +1742,14 @@ class Music {
   }
 
   private pump(): void {
-    const ahead = this.c.currentTime + 0.15;
+    if (document.hidden) return;
+    const now = this.c.currentTime;
+    if (this.next < now) {
+      // Resume on a beat, without replaying notes missed during a stalled tab.
+      this.step = Math.ceil(this.step / 4) * 4;
+      this.next = now + 0.025;
+    }
+    const ahead = now + 0.15;
     while (this.next < ahead) {
       if (this.pending && this.step % 16 === 0) {
         const m = this.pending;

@@ -129,7 +129,7 @@ export class Cascades {
   private pFluence: Program;
   private emptyVao: WebGLVertexArrayObject;
 
-  /** W and H: the native screen plus its guard, both multiples of 4 so mip levels 1-2 stay exact 2x2 averages. */
+  /** The native screen and guard align to 16 pixels for exact tiles at all five levels. */
   constructor(private gl: GL, private W: number, private H: number, private spec: TexSpec) {
     this.alloc();
     this.pScene = new Program(gl, FULL_VS, SCENE_FS, 'rc-scene');

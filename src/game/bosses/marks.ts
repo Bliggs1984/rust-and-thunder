@@ -88,7 +88,7 @@ const pen = new OvPen();
  * (its HUD bar would show), only for parts on screen. Bosses opt in with partRect().
  */
 export function drawWeakMarks(r: Renderer, b: RegionBoss, ox: number, oy: number, f: number): void {
-  if (!b.partRect || !b.revealed || !b.alive || !b.hudShown()) return;
+  if (!b.partRect || b.inRange === false || !b.revealed || !b.alive || !b.hudShown()) return;
   const locked = !b.exposed();
   const breathe = 0.46 + 0.1 * Math.sin(f * 0.08);
   for (const p of b.parts) {

@@ -143,7 +143,7 @@ export class Abilities {
       if (fireHit) {
         this.aims[i] = null;
         this.w.note('DRONE STRIKE CANCELLED', 'info');
-        this.w.snd('ui-back', t.cx, 0.6);
+        this.w.snd('ui-back', undefined, 0.6);
         return true;
       }
       if (inp.abilityHeld === 1) {
@@ -168,7 +168,7 @@ export class Abilities {
         return true;
       }
       this.aims[i] = a;
-      this.w.snd('ui-move', t.cx, 0.5);
+      this.w.snd('ui-move', undefined, 0.5);
       if (!this.aimHint) {
         this.aimHint = true;
         this.w.note('AIM, RELEASE TO LAUNCH, FIRE CANCELS', 'info');
@@ -222,7 +222,7 @@ export class Abilities {
       w.booms.push({ x: b.x, y: b.y, big: false, t: 0 });
       w.flashes.push({ x: b.x, y: b.y, t: 0, max: 10, r: 40, col: [1, 0.65, 0.3], z: 8 });
       w.sparks(b.x, b.y, 6, [1, 0.8, 0.4]);
-      w.snd('thud', s.x, 0.8);
+      w.snd('thud', s.x, 0.8, s.y);
       w.note('SQUAD HIT, PULLING BACK', 'warn');
       return true;
     }
@@ -254,9 +254,13 @@ export class Abilities {
   }
 
   // ---------- FPV drone strike ----------
+  unlocked(k: number): boolean {
+    return this.w.unlocked[k] || !!(this.w as World & { allAbilities?: boolean }).allAbilities;
+  }
+
   private usable(k: number): boolean {
     const w = this.w;
-    if (!(w.unlocked[k] || (w as unknown as { allAbilities?: boolean }).allAbilities)) {
+    if (!this.unlocked(k)) {
       w.note(`${NAMES[k]} NEEDS CREW`, 'warn');
       w.snd('ui-back', undefined, 0.6);
       return false;
@@ -290,7 +294,7 @@ export class Abilities {
       }
       if (!e) {
         this.w.note('NO TARGET IN FRONT', 'warn');
-        this.w.snd('ui-back', t.cx, 0.6);
+        this.w.snd('ui-back', undefined, 0.6);
         return;
       }
       this.launchFpv(i, t, e.cx, e.cy, e);
@@ -380,8 +384,8 @@ export class Abilities {
     const dur = Math.round(Math.max(ABIL.fpvMin, Math.min(ABIL.fpvMax, d / ABIL.fpvSpeed)));
     this.fpvs.push({ pi: i, sx: t.cx, sy: t.cy, x: t.cx, y: t.cy, z: 0, tx: x, ty: y, target, t: 0, dur, dived: false });
     w.note(target ? 'FPV DRONE AWAY, TARGET LOCKED' : 'FPV DRONE AWAY', 'info');
-    w.snd('ui-ok', t.cx, 0.5);
-    w.snd('capture-tick', t.cx, 0.5);
+    w.snd('ui-ok', undefined, 0.5);
+    w.snd('capture-tick', t.cx, 0.5, t.cy);
   }
 
   private updateFpvs(): void {
@@ -411,7 +415,7 @@ export class Abilities {
         f.x = f.sx + (f.tx - f.sx) * s - ((f.ty - f.sy) / l) * wob;
         f.y = f.sy + (f.ty - f.sy) * s + ((f.tx - f.sx) / l) * wob;
         f.z = (f.z0 ?? 0) * (1 - s * 0.5);
-        if (f.t % 3 === 0) w.snd('capture-tick', f.x, 0.32);
+        if (f.t % 3 === 0) w.snd('capture-tick', f.x, 0.32, f.y);
         if (f.t >= f.dur) this.fpvLost(f);
         else keep.push(f);
         continue;
@@ -421,10 +425,10 @@ export class Abilities {
       f.y = f.sy + (f.ty - f.sy) * e;
       f.z = s < 0.2 ? ABIL.fpvAlt * (s / 0.2) : s < 0.75 ? ABIL.fpvAlt : ABIL.fpvAlt * (1 - (s - 0.75) / 0.25);
       // the buzz: quick positional ticks, then the whine of the dive
-      if (f.t % 3 === 0) w.snd('capture-tick', f.x, 0.32);
+      if (f.t % 3 === 0) w.snd('capture-tick', f.x, 0.32, f.y);
       if (!f.dived && s >= 0.75) {
         f.dived = true;
-        w.snd('ricochet', f.x, 0.45);
+        w.snd('ricochet', f.x, 0.45, f.y);
       }
       if (f.t >= f.dur) {
         this.fpvImpact(f);
@@ -442,7 +446,7 @@ export class Abilities {
     w.sparks(f.x, f.y, 8, [1, 0.8, 0.4]);
     w.flashes.push({ x: f.x, y: f.y, t: 0, max: 8, r: 30, col: [1, 0.7, 0.35], z: 12 });
     w.popups.push({ x: f.x, y: f.y - 8, text: f.lost!, t: 0, col: [0.75, 0.8, 0.88] });
-    w.snd('explode', f.x, 0.45);
+    w.snd('explode', f.x, 0.45, f.y);
   }
 
   private fpvImpact(f: Fpv): void {
@@ -472,7 +476,7 @@ export class Abilities {
       });
     }
     this.splats.push({ x, y });
-    w.snd('explode', x, 0.8);
+    w.snd('explode', x, 0.8, y);
     this.breakBrick(x, y);
     if (hit) {
       this.stats.fpvHits++;
@@ -498,7 +502,7 @@ export class Abilities {
         n++;
       }
     }
-    if (n) w.snd('brick', x, 0.8);
+    if (n) w.snd('brick', x, 0.8, y);
   }
 
   /**
@@ -516,7 +520,7 @@ export class Abilities {
     if (e.hp > 0) {
       e.flash = 10;
       w.sparks(e.cx, e.cy, 8, [0.9, 0.95, 1]);
-      w.snd('armor', e.cx);
+      w.snd('armor', e.cx, 1, e.cy);
       w.popups.push({ x: e.cx, y: e.cy - 10, text: `-${dmg}`, t: 0, col: [1, 0.6, 0.3] });
       return false;
     }
@@ -531,17 +535,24 @@ export class Abilities {
   }
 
   // ---------- infantry ambush ----------
+  /** Both tanks share the limit. A withdrawing squad frees its slot immediately. */
+  get freeSquads(): number {
+    let free = ABIL.maxSquads;
+    for (const s of this.squads) if (!s.leaving) free--;
+    return Math.max(0, free);
+  }
+
   private placeAmbush(i: number, t: Tank): void {
     const w = this.w;
     if (!this.usable(1)) return;
-    if (this.squads.filter((s) => !s.leaving).length >= ABIL.maxSquads) {
+    if (!this.freeSquads) {
       w.note('ALL SQUADS ARE OUT', 'warn');
       return;
     }
     const spot = this.coverSpot(t);
     if (!spot) {
       w.note('NO COVER AHEAD', 'warn');
-      w.snd('ui-back', t.cx, 0.6);
+      w.snd('ui-back', undefined, 0.6);
       return;
     }
     w.charges[1]--;
@@ -550,7 +561,7 @@ export class Abilities {
       pi: i, x: spot.x, y: spot.y, dir: t.dir, rockets: ABIL.rockets, reload: ABIL.firstReload, t: 0, leaving: 0, sprung: false, spot: 0, fired: 999,
     });
     w.note(spot.kind === 'trees' ? 'AMBUSH SET IN THE TREES' : 'AMBUSH SET IN THE RUINS', 'info');
-    w.snd('ui-ok', spot.x, 0.5);
+    w.snd('ui-ok', undefined, 0.5);
   }
 
   /** The nearest cover within reach ahead of the tank for a squad (centre on the 4 px grid), or null. */
@@ -714,7 +725,7 @@ export class Abilities {
       });
     }
     w.flashes.push({ x: s.x - DX[D] * 4, y: s.y - DY[D] * 4, t: 0, max: 8, r: 44, col: [1, 0.7, 0.35], z: 6, vx: -DX[D], vy: -DY[D] });
-    w.snd('eshoot', s.x, 0.7);
+    w.snd('eshoot', s.x, 0.7, s.y);
     if (!s.sprung) {
       s.sprung = true;
       w.note('AMBUSH!', 'power');
@@ -766,14 +777,14 @@ export class Abilities {
     for (const e of w.enemies) {
       if (!e.alive || e.spawn > 0 || r.x < e.x || r.x >= e.x + 16 || r.y < e.y || r.y >= e.y + 16) continue;
       w.explode(r.x, r.y, false);
-      w.snd('explode', r.x, 0.6);
+      w.snd('explode', r.x, 0.6, r.y);
       this.stats.rocketHits++;
       this.damage(e, ABIL.rocketDmg, r.pi);
       return false;
     }
     if (w.boss?.rocketHit(r.x, r.y, r.dir, ABIL.rocketDmg, r.pi)) { // Phase 4 boss hook
       w.explode(r.x, r.y, false);
-      w.snd('explode', r.x, 0.6);
+      w.snd('explode', r.x, 0.6, r.y);
       this.stats.rocketHits++;
       return false;
     }
@@ -793,7 +804,7 @@ export class Abilities {
       }
     }
     w.explode(r.x, r.y, false);
-    w.snd(c === BRICK ? 'brick' : 'steel', r.x, 0.7);
+    w.snd(c === BRICK ? 'brick' : 'steel', r.x, 0.7, r.y);
     return false;
   }
 
@@ -810,7 +821,7 @@ export class Abilities {
     this.reconUntil = w.frame + ABIL.reconFrames;
     this.recon = { pi: i, x: t.cx, y: t.cy, ang: rand() * Math.PI * 2, t: 0 };
     w.note('RECON DRONE UP', 'power');
-    w.snd('ui-ok', t.cx, 0.6);
+    w.snd('ui-ok', undefined, 0.6);
     this.radio('WASP', pick(RADIO_RECON));
   }
 

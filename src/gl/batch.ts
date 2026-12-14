@@ -24,7 +24,8 @@ function indexBuffer(gl: GL): WebGLBuffer {
  * fx = (mode, intensity, -, -).
  */
 export class Batch {
-  data = new Float32Array(MAX_QUADS * 4 * FPV);
+  data = new Float32Array(128 * 4 * FPV);
+  private gpuBytes = this.data.byteLength;
   count = 0;
   vao: WebGLVertexArrayObject;
   vbo: WebGLBuffer;
@@ -48,6 +49,14 @@ export class Batch {
     gl.bindVertexArray(null);
   }
 
+  /** Small batches stay small. Grow the GPU allocation only when we next upload. */
+  private reserveQuad(): void {
+    if (this.count * 4 * FPV < this.data.length) return;
+    const next = new Float32Array(Math.min(this.count * 2, MAX_QUADS) * 4 * FPV);
+    next.set(this.data);
+    this.data = next;
+  }
+
   /**
    * Screen rect (x0,y0)-(x1,y1), atlas rect (u0,v0)-(u1,v1). `rot` = quarter turns clockwise,
    * applied to the image (sprites are authored facing up).
@@ -60,18 +69,15 @@ export class Batch {
     p0: number, p1: number, p2: number, p3: number,
   ): void {
     if (this.count >= MAX_QUADS) return;
+    this.reserveQuad();
     const d = this.data;
     let o = this.count * 4 * FPV;
-    const us = [u0, u1, u1, u0];
-    const vs = [v0, v0, v1, v1];
-    const xs = [x0, x1, x1, x0];
-    const ys = [y0, y0, y1, y1];
     for (let i = 0; i < 4; i++) {
       const k = (i - rot + 8) & 3;
-      d[o++] = xs[i];
-      d[o++] = ys[i];
-      d[o++] = us[k];
-      d[o++] = vs[k];
+      d[o++] = i === 0 || i === 3 ? x0 : x1;
+      d[o++] = i < 2 ? y0 : y1;
+      d[o++] = k === 0 || k === 3 ? u0 : u1;
+      d[o++] = k < 2 ? v0 : v1;
       d[o++] = r;
       d[o++] = g;
       d[o++] = b;
@@ -96,6 +102,7 @@ export class Batch {
     p0: number, p1: number, p2: number, p3: number,
   ): void {
     if (this.count >= MAX_QUADS) return;
+    this.reserveQuad();
     const d = this.data;
     let o = this.count * 4 * FPV;
     const c = Math.cos(ang);
@@ -127,6 +134,10 @@ export class Batch {
     const gl = this.gl;
     gl.bindVertexArray(this.vao);
     gl.bindBuffer(gl.ARRAY_BUFFER, this.vbo);
+    if (this.gpuBytes !== this.data.byteLength) {
+      this.gpuBytes = this.data.byteLength;
+      gl.bufferData(gl.ARRAY_BUFFER, this.gpuBytes, gl.DYNAMIC_DRAW);
+    }
     gl.bufferSubData(gl.ARRAY_BUFFER, 0, this.data, 0, this.count * 4 * FPV);
     gl.drawElements(gl.TRIANGLES, this.count * 6, gl.UNSIGNED_SHORT, 0);
     gl.bindVertexArray(null);

@@ -370,7 +370,7 @@ export class UI {
       case 'regionclear': {
         const rows = sc.rows.map(([k, v], i) => {
           const show = i < sc.shown ? 'show' : 'hide';
-          return `<div class="k ${show}">${T(k, 2, 'c-dim')}</div><div class="v ${show}">${T(v, 3, 'c-ink')}</div>`;
+          return `<div class="k ${show}">${T(k, 2, 'c-dim')}</div><div class="v ${show}">${T(v, 3, k === 'BOSS SALVAGE' ? 'c-gold' : 'c-ink')}</div>`;
         }).join('');
         return `
           <div class="veil"></div>
@@ -575,6 +575,10 @@ export class UI {
   }
 
   // ---------- transient ----------
+  modal(open: boolean): void {
+    this.toasts.style.visibility = open ? 'hidden' : '';
+  }
+
   toast(text: string, kind: 'power' | 'warn' | 'info', icon = -1, ms = 0): void {
     // at most two at once (G3): a newer toast pushes the oldest off, but a long-lived one (a drone warning) goes last
     while (this.toasts.children.length > 1) {
@@ -610,7 +614,9 @@ export class UI {
     this.setT(this.fpsEl, v === null ? '' : `${v} FPS`, 2, 'c-dim');
   }
 
-  muted(m: boolean): void {
-    this.setT(this.muteEl, m ? 'MUTED' : '', 2, 'c-mute');
+  soundStatus(muted: boolean, suspended: boolean): void {
+    const label = muted ? 'MUTED' : suspended ? 'CLICK FOR SOUND' : '';
+    if (this.muteEl.hidden !== !label) this.muteEl.hidden = !label;
+    this.setT(this.muteEl, label, 2, 'c-ink');
   }
 }

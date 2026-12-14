@@ -144,7 +144,7 @@ export class Weather {
 
   draw(r: Renderer): void {
     if (this.kind === 'rain') {
-      for (const d of this.drops) r.fxRect(Math.round(d.x), Math.round(d.y), 1, 3 + Math.round(d.s * 3), [0.55, 0.65, 0.85], (0.22 + this.flash * 0.6) * this.dense);
+      for (const d of this.drops) r.fxRect(Math.round(d.x), Math.round(d.y), 1, 3 + Math.round(d.s * 3), [0.55, 0.65, 0.85], (0.15 + this.flash * 0.38) * this.dense);
       for (const s of this.splashes) r.glow(s.x, s.y, 1.2 + s.t * 0.35, [0.6, 0.7, 0.9], 0.5 * (1 - s.t / 7));
     } else if (this.kind === 'snow') {
       for (const d of this.drops) r.smoke(d.x, d.y, 0.7 + d.s * 0.8, [0.92, 0.95, 1], 0.75);
@@ -294,9 +294,10 @@ function drawTank(r: Renderer, w: World, t: Tank, head: number, time: number): v
   const lightsOn = t.isPlayer || (w.freeze === 0 && t.stun === 0 && !w.ai?.isHull(t)); // campaign AI hook: hulls go dark
   if (lightsOn) {
     const c = t.isPlayer ? [1.0, 0.86, 0.62] : [1.0, 0.32, 0.22];
-    const k = head * (t.isPlayer ? 1 : 0.8);
+    const k = Math.min(1.35, head) * (t.isPlayer ? 1 : 0.8);
     r.spot(ox + t.cx + DX[t.dir] * 7, oy + t.cy + DY[t.dir] * 7, 6, 96, c[0] * k, c[1] * k, c[2] * k, true, DX[t.dir], DY[t.dir], 0.76, 0.95);
-    r.light(ox + t.cx, oy + t.cy, 16, 26, 0.12 * head, 0.12 * head, 0.13 * head, false);
+    // Rake light across the hull so a wet, flat roof cannot mirror the lamp straight back.
+    r.light(ox + t.cx - 6, oy + t.cy - 5, 12, 28, 0.13 * head, 0.13 * head, 0.14 * head, false);
   } else if (t.stun > 0 && (w.frame & 7) < 2) {
     r.glow(x + 8, y + 8, 10, [0.4, 0.6, 1], 1.2);
   }
@@ -338,7 +339,7 @@ function drawCampaignTank(r: Renderer, w: World, t: Tank, x: number, y: number, 
   const hull = !!w.ai?.isHull(t);
   let c: V3 = hull ? HULL_TINT : t.bonus && (w.frame >> 3) & 1 ? [1.0, 0.3, 0.24] : [1, 1, 1];
   if (!hull && (w.freeze > 0 || t.stun > 0)) c = [c[0] * 0.6, c[1] * 0.75, Math.min(1, c[2] * 1.1)];
-  r.spr(S[dominionSprite(t.etype, t.hp, frame)], x, y, t.dir, c, MAT_STD, hb, 1, wh);
+  r.spr(S[dominionSprite(t.etype, t.hp, frame)], x, y, t.dir, c, MAT_STD, hb, hull ? 0 : 1, wh);
 }
 
 /** A point on a tank sprite (px from its centre, facing up) turned to the tank's facing: [dx, dy] in the world. */
@@ -621,7 +622,7 @@ export function drawWorld(r: Renderer, w: World, time: number, weather: Weather,
   w.decals.length = 0;
 
   weather.draw(r);
-  fluidSources(r, w, weather, time);
+  r.feedFluid = () => fluidSources(r, w, weather, time);
   if (cam) {
     r.setCellMap(map.c, map.w, map.h, map.version, 0, 0, map.takeDirty());
     r.setKindMap(w.region?.kinds ?? null, map.w, map.h);
@@ -636,7 +637,7 @@ export function drawWorld(r: Renderer, w: World, time: number, weather: Weather,
     x: ox + s.x, y: oy + s.y, r: (s.t / s.max) * 70 * s.size, s: 2.6 * s.size * (1 - s.t / s.max),
   }));
   r.shake = [(Math.random() - 0.5) * w.shake * 2, (Math.random() - 0.5) * w.shake * 2];
-  r.aberr = 0.35 + Math.min(2, w.shake * 0.4);
+  r.aberr = 0.35 + Math.min(0.5, w.shake * 0.12);
   r.flash = [weather.flash * 0.05, weather.flash * 0.06, weather.flash * 0.09];
 }
 
@@ -646,7 +647,7 @@ const WIND: Record<EnvName, [number, number]> = { day: [5, 2], dusk: [9, -3], ni
 function fluidSources(r: Renderer, w: World, weather: Weather, time: number): void {
   if (!r.hasFluid) return;
   const { ox, oy } = view;
-  const dt = Math.min(1 / 30, r.dt);
+  const dt = r.dt;
   const f = dt * 60; // continuous sources are tuned per 60 fps frame
   for (const b of w.booms) {
     if (b.fx) continue;
@@ -688,7 +689,7 @@ function fluidSources(r: Renderer, w: World, weather: Weather, time: number): vo
     r.waveSplat(ox + t.cx + DX[t.dir] * 7, oy + t.cy + DY[t.dir] * 7, t.hover ? 10 : 7, (t.hover ? 1.2 : 0.6) * f);
     // campaign: BABUSYA's exhaust, by the engine fitted (src/art/campaign-tanks.ts draws the pipes)
     const ex = w.region && t.isPlayer ? EXHAUST[t.fitted.engine ?? ''] ?? EXHAUST[''] : null;
-    if (ex && (w.frame + t.player * 7) % ex[1] === 0) {
+    if (ex && (r.fluidTick + t.player * 7) % ex[1] === 0) {
       for (const [px, py] of ex[0]) {
         const [dx, dy] = onTank(t.dir, px, py);
         r.dyeSplat(ox + t.cx + dx, oy + t.cy + dy, 2.5, ex[2], 0.08, 0);
@@ -717,7 +718,7 @@ function fluidSources(r: Renderer, w: World, weather: Weather, time: number): vo
   w.boss?.fluid(r, ox, oy, f, time); // Phase 4 boss hook
   if (weather.kind === 'rain') {
     const [vx, vy, vw, vh] = view.rect;
-    for (let i = 0; i < Math.max(1, Math.round(3 * f)); i++) r.waveSplat(vx + Math.random() * vw, vy + Math.random() * vh, 2, 0.9);
+    for (let i = 0; i < 3; i++) r.waveSplat(vx + Math.random() * vw, vy + Math.random() * vh, 2, 0.9);
   }
   const wb = WIND[w.env];
   r.wind = [wb[0] * (1 + 0.4 * Math.sin(time * 0.37)), wb[1] * (1 + 0.4 * Math.cos(time * 0.29))];

@@ -7,7 +7,7 @@ export interface PadState {
   startPressed: boolean;
   firePressed: boolean;
   dirPressed: number;
-  /** campaign (abilityPad on): LB or RB held + d-pad up/left/right/down pressed = ability 1/2/3/4, else 0 */
+  /** Campaign: LB or RB + d-pad up/left/right/down = ability 1/2/3/4, left trigger = jammer (5). */
   ability: number;
   /** Back / View / Select pressed this poll (campaign: opens the big map) */
   selectPressed: boolean;
@@ -22,9 +22,10 @@ export class Input {
   private stamp = new Map<string, number>();
   private n = 0;
   pads: PadState[] = [];
+  padButton = false;
   /** Campaign: while a shoulder button is held the d-pad picks abilities instead of driving (the stick still drives). */
   abilityPad = false;
-  private prevPad: { fire: boolean; start: boolean; dir: number; adir: number; select: boolean }[] = [];
+  private prevPad: { fire: boolean; start: boolean; dir: number; adir: number; select: boolean; lt: boolean }[] = [];
 
   constructor() {
     window.addEventListener('keydown', (e) => {
@@ -51,9 +52,11 @@ export class Input {
   poll(): void {
     const pads = navigator.getGamepads ? navigator.getGamepads() : [];
     this.pads = [];
+    this.padButton = false;
     let k = 0;
     for (const gp of pads) {
       if (!gp || !gp.connected) continue;
+      this.padButton ||= gp.buttons.some((b) => b.pressed);
       const b = (i: number) => !!gp.buttons[i]?.pressed;
       const ax = gp.axes[0] ?? 0;
       const ay = gp.axes[1] ?? 0;
@@ -66,19 +69,20 @@ export class Input {
       const fire = b(0) || b(1) || b(2) || b(3) || b(7);
       const start = b(9);
       const select = b(8);
-      const prev = this.prevPad[k] ?? { fire: false, start: false, dir: -1, adir: -1, select: false };
+      const prev = this.prevPad[k] ?? { fire: false, start: false, dir: -1, adir: -1, select: false, lt: false };
       // shoulder + d-pad = ability (campaign only); the d-pad then doesn't drive, the stick still does
       let adir = -1;
       if (this.abilityPad && (b(4) || b(5))) {
         adir = b(12) ? 0 : b(15) ? 1 : b(13) ? 2 : b(14) ? 3 : -1;
         dir = ay < -0.5 ? 0 : ay > 0.5 ? 2 : ax < -0.5 ? 3 : ax > 0.5 ? 1 : -1;
       }
-      const ability = adir >= 0 && adir !== prev.adir ? PAD_ABILITY[adir] : 0;
+      const lt = b(6);
+      const ability = this.abilityPad && lt && !prev.lt ? 5 : adir >= 0 && adir !== prev.adir ? PAD_ABILITY[adir] : 0;
       this.pads.push({
         dir, fire, start, startPressed: start && !prev.start, firePressed: fire && !prev.fire, dirPressed: dir !== prev.dir ? dir : -1,
         ability, selectPressed: select && !prev.select,
       });
-      this.prevPad[k] = { fire, start, dir, adir, select };
+      this.prevPad[k] = { fire, start, dir, adir, select, lt };
       k++;
     }
   }

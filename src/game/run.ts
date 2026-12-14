@@ -20,6 +20,10 @@ export interface PartDef {
   slot: Slot;
   name: string; // uppercase, pixel font safe
   stats: PartStats;
+  /** First region (1-based) where this can drop. Existing equipment always stays usable. */
+  from?: number;
+  /** Active and recharge times in seconds, range in game pixels. */
+  jammer?: { burst: number; cooldown: number; radius: number };
   /** one line of flavour, dry humour, uppercase */
   desc: string;
   /** stripped from an enemy tank */

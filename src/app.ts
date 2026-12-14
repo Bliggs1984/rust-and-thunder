@@ -10,6 +10,7 @@ import { bossTestSpec } from './game/bosses/testmaps'; // Phase 4 ?bosstest=
 import { arenaSpec } from './game/arena'; // ?arena=tricks
 import { ENVS, Weather, drawCells, drawWorld, setEnv, view } from './game/draw';
 import { newRun, type RunState } from './game/run';
+import { partById } from './game/parts';
 import {
   applyRunToWorld, bonusLives, campaignRegion, freshRun, loadRun, regionKind, regionName, regionProgress, regionSpecFor, regionWorld, retreatEase, saveRun, syncRun,
 } from './game/save';
@@ -165,6 +166,9 @@ export class App {
   private clearScreen: { region: number; name: string; rows: [string, string][]; foot: string; quote?: { who: string; text: string } } | null = null;
   private retreatScreen: { region: number; name: string; kept: string; next: string } | null = null;
   private slow = 0;
+  private fast = 0;
+  private recoveryWait = 20;
+  private recoveryTrial = 0;
   private lastDraw = 0;
   // ---------- Phase 3 crew: recruiting ----------
   /** a freed town's recruit, shown after a short delay (frames) so the FREED moment plays first */
@@ -192,7 +196,7 @@ export class App {
   // ---------- settings ----------
   applySettings(): void {
     const s = this.settings;
-    this.r.rtx = s.rtx;
+    this.r.rtx = this.r.hdrOK && s.rtx;
     this.r.pixel = s.pixel;
     this.r.crt = s.crt;
     this.sfx.setVolumes(s.sfx / 10, s.music / 10);
@@ -203,7 +207,7 @@ export class App {
     const s = this.settings;
     const on = (b: boolean) => (b ? 'ON' : 'OFF');
     return [
-      { label: 'RTX LIGHTING', value: on(s.rtx) },
+      { label: 'RTX LIGHTING', value: this.r.hdrOK ? on(this.r.rtx) : 'UNAVAILABLE' },
       { label: 'LIGHT STYLE', value: s.pixel ? 'PIXEL' : 'SMOOTH' },
       { label: 'CRT FILTER', value: on(s.crt) },
       { label: 'MUSIC', meter: s.music, adjustable: true },
@@ -217,17 +221,18 @@ export class App {
   changeSetting(i: number, d: number): void {
     const s = this.settings;
     switch (i) {
-      case 0: s.rtx = !s.rtx; break;
+      case 0: if (this.r.hdrOK) s.rtx = !s.rtx; break;
       case 1: s.pixel = !s.pixel; break;
       case 2: s.crt = !s.crt; break;
-      case 3: s.music = Math.max(0, Math.min(10, s.music + (d || 1))); if (!d && s.music === 10) s.music = 0; break;
-      case 4: s.sfx = Math.max(0, Math.min(10, s.sfx + (d || 1))); if (!d && s.sfx === 10) s.sfx = 0; break;
+      case 3: s.music = d ? Math.max(0, Math.min(10, s.music + d)) : (s.music + 1) % 11; break;
+      case 4: s.sfx = d ? Math.max(0, Math.min(10, s.sfx + d)) : (s.sfx + 1) % 11; break;
       case 5: this.toggleFullscreen(); break;
       case 6: s.fps = !s.fps; break;
       case 7: this.settingsOpen = false; this.sfx.play('ui-back'); return;
     }
     this.applySettings();
-    this.sfx.play(i === 4 ? 'tick' : 'ui-move');
+    if (i === 4) this.sfx.play('shoot', undefined, 0.65, 0.025);
+    else this.sfx.play('ui-move');
   }
 
   toggleFullscreen(): void {
@@ -261,6 +266,7 @@ export class App {
     // when it opened (and whose release the card may have swallowed) cannot keep driving the tank afterwards
     const modal = (x: Mode) => x === 'camp' || x === 'recruit' || x === 'story' || x === 'event';
     if (modal(m) !== modal(this.mode)) this.input.releaseAll();
+    this.ui.modal(modal(m));
     this.mode = m;
     this.t = 0;
     this.menuSel = 0;
@@ -418,14 +424,13 @@ export class App {
   }
 
   /**
-   * Campaign ability pressed this update (1-4 = drone, ambush, recon, patch; 0 = none). Solo: 1-4 on the top row or
-   * the numpad. Co-op: player 1 the top row, player 2 the numpad, or 7-0 on keyboards without one. Pads: LB/RB + d-pad.
+   * Campaign abilities 1-4 and fitted jammer (5). P2 uses numpad 1-5 or 7/8/9/0 and 6.
    */
   abilityKey(i: number, pad: number): number {
     const inp = this.input;
     const keys = this.nPlayers === 2
-      ? i === 0 ? [['Digit1'], ['Digit2'], ['Digit3'], ['Digit4']] : [['Numpad1', 'Digit7'], ['Numpad2', 'Digit8'], ['Numpad3', 'Digit9'], ['Numpad4', 'Digit0']]
-      : [['Digit1', 'Numpad1'], ['Digit2', 'Numpad2'], ['Digit3', 'Numpad3'], ['Digit4', 'Numpad4']];
+      ? i === 0 ? [['Digit1'], ['Digit2'], ['Digit3'], ['Digit4'], ['Digit5']] : [['Numpad1', 'Digit7'], ['Numpad2', 'Digit8'], ['Numpad3', 'Digit9'], ['Numpad4', 'Digit0'], ['Numpad5', 'Digit6']]
+      : [['Digit1', 'Numpad1'], ['Digit2', 'Numpad2'], ['Digit3', 'Numpad3'], ['Digit4', 'Numpad4'], ['Digit5', 'Numpad5']];
     // debug power-ups move to Shift + digit in region mode, so the digits stay free for abilities
     if (this.opts.debug && inp.held('ShiftLeft', 'ShiftRight')) return 0;
     const k = keys.findIndex((codes) => inp.hit(...codes));
@@ -479,6 +484,7 @@ export class App {
     // campaign: shoulder + d-pad picks abilities (read in poll)
     this.input.abilityPad = !!this.cam && this.mode === 'play';
     this.input.poll();
+    this.sfx.gamepad(this.input.padButton);
     const inp = this.input;
     // the camp / garage screen owns the keyboard while it is open (its keys may overlap the hotkeys below)
     if (this.mode === 'camp' || this.mode === 'recruit' || this.mode === 'story' || this.mode === 'event') { // Phase 5 events hook
@@ -496,9 +502,9 @@ export class App {
       this.applySettings();
     }
     if (inp.hit('KeyR')) {
-      this.settings.rtx = !this.settings.rtx;
+      if (this.r.hdrOK) this.settings.rtx = !this.settings.rtx;
       this.applySettings();
-      this.ui.toast(this.settings.rtx ? 'RTX LIGHTING ON' : 'RTX LIGHTING OFF', 'info');
+      this.ui.toast(!this.r.hdrOK ? 'RTX LIGHTING UNAVAILABLE' : this.r.rtx ? 'RTX LIGHTING ON' : 'RTX LIGHTING OFF', 'info');
       this.sfx.play('ui-ok');
     }
     if (inp.hit('KeyF')) this.toggleFullscreen();
@@ -920,7 +926,8 @@ export class App {
         ['TOWNS FREED', `${w.towns.filter((t) => t.freed).length}/${w.towns.length}`],
         ['DEPOTS DESTROYED', `${depotsDown}/${w.depots.length}`],
         ['SCRAP EARNED', `+${earned}`],
-        ['PARTS FOUND', String(s.partsPicked + s.depots + s.boss * BOSS.captured)],
+        ['PARTS FOUND', String(parts)],
+        ...w.bossSalvage.map((id) => ['BOSS SALVAGE', partById(id)!.name] as [string, string]),
         ['TANKS DESTROYED', String(kills)],
         ['CREW XP', `+${crewXpOf(w)} EACH`], // Phase 3
       ],
@@ -1149,16 +1156,17 @@ export class App {
       else cam.update(ts, 1 / 60);
     }
     for (const e of w.ev) {
-      if (!cam) {
-        this.sfx.play(e.n, e.x, e.v);
+      if (!cam || e.x === undefined) {
+        this.sfx.play(e.n, e.x, e.v, 0, e.pitchStep);
         continue;
       }
-      // pan across the screen; sounds beyond it fade out over 240 px
+      // Distance to the nearest point on the visible rectangle, including corners.
       const sx = e.x - cam.x;
+      const sy = (e.y ?? cam.y) - cam.y;
       const vw = cam.viewW;
-      const off = Math.max(0, -sx, sx - vw);
+      const off = Math.hypot(Math.max(0, -sx, sx - vw), Math.max(0, -sy, sy - cam.viewH));
       const v = e.v * Math.max(0, 1 - off / 240);
-      if (v > 0.02) this.sfx.play(e.n, (Math.max(0, Math.min(vw, sx)) / vw) * 208, v);
+      if (v > 0.02) this.sfx.play(e.n, (Math.max(0, Math.min(vw, sx)) / vw) * 208, v, 0, e.pitchStep);
     }
     w.ev.length = 0;
     for (const n of mergeNotes(w.notes)) this.ui.toast(n.text, n.kind, n.icon, n.ms);
@@ -1288,10 +1296,11 @@ export class App {
     const w = this.world;
     let music: MusicMode = 'off';
     if (this.mode === 'title' || this.mode === 'campmenu') music = 'menu';
+    else if (this.run && this.cam && (this.mode === 'camp' || this.mode === 'recruit' || this.mode === 'event')) music = 'region';
     else if (this.mode === 'intro' || this.mode === 'tally' || this.mode === 'retreat' || this.mode === 'regionclear' || this.mode === 'camp' || this.mode === 'recruit' || this.mode === 'story' || this.mode === 'event' || this.paused) music = 'calm'; // Phase 5 events hook: event
     else if (this.mode === 'play') music = w?.over ? 'calm' : this.bossFight() ? 'boss' : this.cam ? 'region' : 'play';
     // campaign: the region's own theme (arcade keeps 'play')
-    if (this.run && w && this.cam) this.sfx.setRegionMusic(REGION_THEMES.indexOf(regionKind(this.run.region)), this.regionFight(w));
+    if (this.run && w && this.cam) this.sfx.setRegionMusic(REGION_THEMES.indexOf(regionKind(this.run.region)), this.mode === 'play' && !this.paused && this.regionFight(w));
     this.sfx.setMusic(music);
     this.sfx.ambience(this.mode === 'gameover' ? 'none' : this.weather.kind);
     let eng = 0;
@@ -1302,14 +1311,31 @@ export class App {
     this.sfx.engine(eng);
   }
 
-  /** Drop internal resolution if a weaker GPU can't hold ~40 fps (never in automated tests). */
+  /** Half-second samples. Step down after 3 slow seconds, try recovering after 10 good ones.
+   * If that tier is still too costly, silently back off for twice as long (up to five minutes). */
   autoQuality(): void {
     if (navigator.webdriver || this.mode !== 'play' || this.paused || this.t % 30 !== 0) return;
+    const r = this.r;
     this.slow = this.fpsValue > 0 && this.fpsValue < 40 ? this.slow + 1 : 0;
-    if (this.slow >= 6 && this.r.k > 2) {
-      this.r.maxK = this.r.k - 1;
+    this.fast = this.fpsValue >= 55 ? this.fast + 1 : 0;
+    if (this.slow >= 6 && !r.economy) {
+      const failedTrial = this.recoveryTrial > 0;
+      if (r.k > 2) r.maxK = r.k - 1;
+      else {
+        r.maxK = 2;
+        r.economy = true;
+      }
       this.slow = 0;
-      this.ui.toast('RESOLUTION LOWERED FOR SPEED', 'info');
+      this.recoveryTrial = 0;
+      this.recoveryWait = failedTrial ? Math.min(600, this.recoveryWait * 2) : 20;
+      if (!failedTrial) this.ui.toast(r.economy ? 'LIGHTS AND SMOKE SIMPLIFIED' : 'RESOLUTION LOWERED FOR SPEED', 'info');
+    } else if (this.fast >= this.recoveryWait && (r.economy || r.maxK < r.fullK)) {
+      if (r.economy) r.economy = false;
+      else r.maxK++;
+      this.recoveryTrial = 20;
+      this.fast = 0;
+    } else if (this.recoveryTrial > 0 && --this.recoveryTrial === 0) {
+      this.recoveryWait = 20;
     }
   }
 
@@ -1377,13 +1403,13 @@ export class App {
       key: this.input.pads.length ? 'START' : this.nPlayers === 2 ? 'H' : 'ENTER', text: ws.safe ? 'WORKSHOP' : 'WORKSHOP · ENEMIES NEAR', ok: ws.safe,
     } : null);
     ui.fps(this.settings.fps ? this.fpsValue : null);
-    ui.muted(this.sfx.muted);
+    ui.soundStatus(this.sfx.muted, this.sfx.ctx?.state === 'suspended');
     if (this.mode === 'title' && this.t === 1) this.record = false;
   }
 
   // ---------- draw ----------
   draw(time: number): void {
-    this.r.dt = this.lastDraw ? Math.min(0.1, Math.max(0, time - this.lastDraw)) : 1 / 60;
+    this.r.beginFrame(this.lastDraw ? Math.min(0.1, Math.max(0, time - this.lastDraw)) : 1 / 60);
     this.lastDraw = time;
     const narrow = window.innerWidth / window.innerHeight < 1.45;
     const hud = this.mode === 'play' || this.mode === 'intro' || this.mode === 'tally';
